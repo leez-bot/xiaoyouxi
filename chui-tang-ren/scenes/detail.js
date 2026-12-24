@@ -1,67 +1,80 @@
-import { game, start, tick, seal, pullBy, layout, hitBlob, inside, drawBackground, drawHud, drawStall, drawHint, drawButton } from '../tangren.js';
+import { tick, layout, onDetailDown, onDetailMove, onDetailUp, onDetailPinch, drawScene } from '../tangren.js';
 
 export function createScene() {
   let app = null;
   let dragId = null;
-  let lastX = 0;
-  let lastY = 0;
+  let drag = null;
+  const pointers = new Map();
+  let pinch = null;
+
+  function pinchGap() {
+    const pts = Array.from(pointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
+  function clearTouch() {
+    dragId = null;
+    drag = null;
+    pointers.clear();
+    pinch = null;
+  }
 
   return {
-    mount(hostApp) { app = hostApp; dragId = null; },
-    unmount() { app = null; dragId = null; },
-    onLayout() { dragId = null; },
-    cancelPress() { dragId = null; },
+    mount(hostApp) { app = hostApp; clearTouch(); },
+    unmount() { app = null; clearTouch(); },
+    onLayout() { clearTouch(); },
+    cancelPress() { clearTouch(); },
     update(dt) { return tick(dt, app.store); },
     onPointer(type, p, e) {
       if (!app || !app.box) return;
       const view = layout(app.box);
       if (type === 'pointerdown') {
-        if (game.state !== 'play' && inside(p, view.button)) {
-          start();
-          app.vibrate();
+        if (e.pointerType === 'mouse') clearTouch();
+        pointers.set(e.pointerId, { x: p.x, y: p.y });
+        if (pointers.size >= 2) {
+          dragId = null;
+          drag = null;
+          pinch = { start: pinchGap(), gap: pinchGap() };
           app.invalidate();
           return;
         }
-        if (game.state === 'play' && game.phase === 'blow' && hitBlob(view, p)) {
-          seal(app.store);
-          app.vibrate();
-          app.invalidate();
-          return;
-        }
-        if (game.state === 'play' && game.phase === 'shape' && hitBlob(view, p)) {
-          dragId = e.pointerId;
-          lastX = p.x;
-          lastY = p.y;
-        }
+        dragId = e.pointerId;
+        drag = onDetailDown(app.store, view, p);
+        app.vibrate();
+        app.invalidate();
         return;
+      }
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: p.x, y: p.y });
+      if (pinch && pointers.size >= 2 && type === 'pointermove') {
+        pinch.gap = pinchGap();
+        if (typeof onDetailPinch === 'function') onDetailPinch(app.store, view, pinch);
+        app.invalidate();
+        return;
+      }
+      if (type === 'pointerup' || type === 'pointercancel') {
+        pointers.delete(e.pointerId);
+        if (pinch) {
+          if (pointers.size < 2) pinch = null;
+          app.invalidate();
+          return;
+        }
       }
       if (e.pointerId !== dragId) return;
       if (type === 'pointermove') {
-        pullBy(Math.hypot(p.x - lastX, p.y - lastY));
-        lastX = p.x;
-        lastY = p.y;
+        onDetailMove(app.store, view, p, drag);
         app.invalidate();
       } else if (type === 'pointerup' || type === 'pointercancel') {
+        onDetailUp(app.store, view, p, drag);
+        pointers.delete(e.pointerId);
         dragId = null;
+        drag = null;
+        app.invalidate();
       }
     },
     render(ctx) {
       if (!app) return;
-      drawBackground(ctx, app.canvas);
-      if (!app.box) return;
-      const view = layout(app.box);
-      app.applyDesignTransform(ctx);
-      drawHud(ctx, app.font, app.box, Math.max(app.store.best, game.score));
-      drawStall(ctx, view);
-      if (game.state === 'play' && game.phase === 'shape') {
-        ctx.fillStyle = '#ffe7c2';
-        ctx.font = '28px ' + app.font;
-        ctx.textAlign = 'center';
-        ctx.fillText('按住糖泡向外拉，捏出耳朵', view.cx, view.button.y - 36);
-      } else {
-        drawHint(ctx, app.font, view);
-      }
-      if (game.state !== 'play') drawButton(ctx, app.font, game.state === 'over' ? '再吹一锅' : '开始吹糖', view.button);
+      drawScene(ctx, app, true);
     },
   };
 }

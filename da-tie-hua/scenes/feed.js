@@ -1,4 +1,4 @@
-import { game, start, tick, pour, layout, hitLadle, inside, drawBackground, drawHud, drawScene, drawHint, drawButton } from '../tiehua.js';
+import { tick, layout, onFeedTap, drawScene } from '../tiehua.js';
 
 const TAP_SLOP = 22;
 const TAP_TIME = 750;
@@ -23,28 +23,15 @@ export function createScene() {
       if (!press || e.pointerId !== press.id) return;
       const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP;
       if (type === 'pointerup' && !moved && e.timeStamp - press.time <= TAP_TIME) {
-        if (game.state !== 'play' && inside(p, view.button)) {
-          start();
-          app.vibrate();
-        } else if (game.state === 'play' && game.phase === 'aim' && (hitLadle(view, p) || inside(p, view.button))) {
-          pour(app.store, view, false);
-          app.vibrate();
-        }
+        onFeedTap(app.store, view, p);
+        app.vibrate();
         app.invalidate();
       }
       if (type === 'pointerup' || type === 'pointercancel' || moved) press = null;
     },
     render(ctx) {
       if (!app) return;
-      drawBackground(ctx, app.canvas);
-      if (!app.box) return;
-      const view = layout(app.box);
-      app.applyDesignTransform(ctx);
-      drawHud(ctx, app.font, app.box, Math.max(app.store.best, game.score));
-      drawScene(ctx, view, false);
-      drawHint(ctx, app.font, view);
-      if (game.state !== 'play') drawButton(ctx, app.font, game.state === 'over' ? '再打一炉' : '开始打铁花', view.button);
-      else if (game.phase === 'aim') drawButton(ctx, app.font, '泼出去', view.button);
+      drawScene(ctx, app, false);
     },
   };
 }
