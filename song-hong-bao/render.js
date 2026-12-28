@@ -1042,7 +1042,7 @@ function drawTussle(ctx, g, view, display) {
   const y = view.box.top + view.bh * 0.5;
   const pulse = 1 + 0.06 * Math.sin(g.pt * 18);
   text(ctx, '推推搡搡！', view.cx, y, 64 * pulse, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 10 });
-  const goal = 10;
+  const goal = g.tussleGoal;
   const w = Math.min(360, view.bw - 80);
   const x = view.cx - w / 2;
   const by = y + 54;

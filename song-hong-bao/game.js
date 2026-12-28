@@ -23,7 +23,7 @@ const RESUME_TIME = 0.6;
 const GRIP_MAX = 1.5;
 // 详情页彩蛋「推推搡搡」：第二轮起第二次推中后，2 秒内连点够数就多推出一档；一局只出一次
 const TUSSLE_TIME = 2.0;
-const TUSSLE_GOAL = 10;
+const TUSSLE_GOAL = 8;
 const GRIP_PHASES = { offer: 1, windup: 1, fake: 1, thrust: 1, pushed: 1, raise: 1 };
 
 function pick(list, rng) {
@@ -71,6 +71,7 @@ export function createGame(options) {
     detail: false,
     tussleUsed: false,
     tussleTaps: 0,
+    tussleGoal: TUSSLE_GOAL,
     mom: { phase: 'watch', t: 0, dur: 99 },
     bubble: null,
     momBubble: null,
