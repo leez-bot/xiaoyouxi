@@ -2,7 +2,7 @@
 // Feed 只认独立单击；详情多了滑推、拖进兜和按住撑兜。
 
 import { createGame } from './game.js';
-import { layout, candidateSlots, inRect, drawScene, spawnFx, tickFx, resetFx } from './render.js';
+import { layout, candidateSlots, inRect, drawScene, drawLoading, spawnFx, tickFx, resetFx } from './render.js';
 import { loadFirst, loadRest, initAudio, playSfx, setBgm, retryBgm, image } from './assets.js';
 
 const POCKET_HOLD = 0.25;
@@ -25,9 +25,11 @@ function relayout() {
 export function mountScene(app, detail) {
   host = app;
   ui.detail = detail;
+  game.setDetail(detail);
   ui.drag = null;
   touches.clear();
   game.setPocketHeld(false);
+  game.setGripped(false);
   if (mountedOnce) game.pauseForSwitch();
   mountedOnce = true;
   if (!firstReady) {
@@ -43,6 +45,7 @@ export function unmountScene() {
   touches.clear();
   ui.drag = null;
   game.setPocketHeld(false);
+  game.setGripped(false);
 }
 
 // 首帧要有背景和候选亲戚，不拿纯色当首屏
@@ -91,6 +94,7 @@ export function updateScene(dt) {
 
 export function renderScene(ctx) {
   if (!host) return;
+  if (!isSceneReady()) return drawLoading(ctx, host);
   drawScene(ctx, host, game, ui);
 }
 
@@ -126,7 +130,9 @@ export function tapAt(p) {
     }
   } else if (g.mode === 'play') {
     if (game.anyTap()) return;
-    if (g.phase === 'leave') {
+    if (g.phase === 'tussle') {
+      if (game.push()) ui.pushT = 0.22;
+    } else if (g.phase === 'leave') {
       if (inRect(p, view.push)) game.grab();
     } else if (inRect(p, view.push)) {
       if (game.push()) ui.pushT = 0.22;
@@ -171,6 +177,7 @@ export function detailPointer(type, p, e) {
       } else if ((dy > DRAG_START || dx < -DRAG_START) && g.phase !== 'leave' && g.phase !== 'doze') {
         t.acted = true;
         t.dragging = true;
+        game.setGripped(true);
       }
     }
     if (t.dragging) ui.drag = { x: p.x, y: p.y };
@@ -179,11 +186,12 @@ export function detailPointer(type, p, e) {
   touches.delete(e.pointerId);
   if (type === 'pointercancel') {
     if (t.held) game.setPocketHeld(false);
-    if (t.dragging) ui.drag = null;
+    if (t.dragging) { ui.drag = null; game.setGripped(false); }
     return;
   }
   if (t.dragging) {
     ui.drag = null;
+    game.setGripped(false);
     if (inRect(p, view.pocket)) game.take();
     handleEvents(view);
     return;
@@ -199,6 +207,7 @@ export function cancelTouches() {
   touches.clear();
   ui.drag = null;
   game.setPocketHeld(false);
+  game.setGripped(false);
 }
 
 // 本地自动化试玩读状态和布局用

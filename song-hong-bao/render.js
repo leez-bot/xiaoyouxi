@@ -31,7 +31,7 @@ export function layout(box, detail, rel) {
   return {
     box: box, bw: bw, bh: bh, cx: cx, relH: relH, relTop: relTop, handsY: handsY,
     pocket: pocket, push: push, entry: entry, again: again, detail: detail,
-    momX: box.left + bw * 0.16, momTop: box.top + bh * 0.1, momH: Math.min(460, bh * 0.48),
+    momX: Math.min(box.left + bw * 0.16, 130),
     hand: { x: box.left + bw * 0.78, y: box.top + bh * 0.83 },
   };
 }
@@ -131,7 +131,10 @@ function drawImageFit(ctx, img, cx, top, h, flip, alpha) {
   return { x: cx - w / 2, y: top, w: w, h: h };
 }
 
-// 背景铺满整个视口（含设计区外露出的部分），不留黑边
+// 背景图里地板和墙的交界线（占图高比例），人物脚要踩在这条线以下
+const FLOOR_LINE = { 'bg-hallway': 0.685, 'bg-livingroom': 0.61 };
+
+// 背景铺满整个视口（含设计区外露出的部分），不留黑边；返回地板线的设计坐标
 function drawBackground(ctx, app, name) {
   const img = image(name) || image('bg-hallway');
   const b = app.bleed;
@@ -139,11 +142,14 @@ function drawBackground(ctx, app, name) {
   const vh = app.H + b.top + b.bottom;
   ctx.fillStyle = '#5A2A1A';
   ctx.fillRect(-b.left, -b.top, vw, vh);
-  if (!img) return;
-  const s = Math.max(vw / img.width, vh / img.height);
-  const dw = img.width * s;
-  const dh = img.height * s;
-  ctx.drawImage(img, (app.W - dw) / 2, (app.H - dh) / 2, dw, dh);
+  const s = img ? Math.max(vw / img.width, vh / img.height) : vh / 1560;
+  const dh = (img ? img.height : 1560) * s;
+  const top = (app.H - dh) / 2;
+  if (img) {
+    const dw = img.width * s;
+    ctx.drawImage(img, (app.W - dw) / 2, top, dw, dh);
+  }
+  return top + dh * (FLOOR_LINE[name] || 0.685);
 }
 
 // ---------------- 粒子和飘字（上限 60） ----------------
@@ -444,6 +450,13 @@ function relPose(g) {
       pose.env.dx = -140 * ease(q);
       pose.env.s = 1 - 0.4 * ease(q);
       break;
+    case 'tussle':
+      pose.dx = Math.sin(t * 38) * 10;
+      pose.rot = Math.sin(t * 23) * 0.025;
+      pose.env.dy = 60 + Math.sin(t * 31) * 40;
+      pose.env.dx = Math.sin(t * 27) * 30;
+      pose.env.rot = Math.sin(t * 19) * 0.25;
+      break;
     case 'settle':
       pose.dy = -Math.abs(Math.sin(q * Math.PI * 2)) * 18;
       pose.env.show = false;
@@ -520,7 +533,8 @@ function drawHearts(ctx, g, view, rel, font) {
   if (g.phase === 'leave' || g.phase === 'gone' || g.phase === 'settle') return;
   const y = Math.max(view.box.top + 112, rel.top - 30);
   if (!isFinite(g.maxHearts)) {
-    text(ctx, '长辈的红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
+    // 和亲戚的气泡在同一高度，气泡在时让开
+    if (!g.bubble) text(ctx, '长辈的红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
     return;
   }
   const s = 34;
@@ -641,7 +655,26 @@ function drawHand(ctx, g, view, pushT) {
   const ty = view.hand.y + (view.handsY - 10 - view.hand.y) * k;
   const s = 1 + 0.12 * k;
   const wiggle = g.phase === 'thrust' && g.firstGame && !g.taught.twice ? Math.sin(g.modeT * 30) * 6 : 0;
-  drawForeground(ctx, img, tx - w * 0.4 * s + wiggle, ty - h * 0.41 * s, w * s, h * s, view, 'right', 0.6);
+  const x = tx - w * 0.4 * s + wiggle;
+  const y = ty - h * 0.41 * s;
+  if (x + w * s >= view.visRight) {
+    drawForeground(ctx, img, x, y, w * s, h * s, view, 'right', 0.6);
+    return;
+  }
+  // 推出去时贴图右边离开屏幕边：手掌那半不变形，小臂和袖子那半横向拉长接到屏幕边，
+  // 不用边缘像素硬拉（会拉出一块方形色块）
+  const split = 0.55;
+  const srcW = img.width * split;
+  const leftW = w * s * split;
+  const tail = img.height * 0.15;
+  const parts = [[0, srcW, x, leftW], [srcW, img.width - srcW, x + leftW, view.visRight - (x + leftW) + 1]];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    ctx.drawImage(img, p[0], 0, p[1], img.height, p[2], y, p[3], h * s);
+    if (view.visBottom > y + h * s) {
+      ctx.drawImage(img, p[0], img.height - tail, p[1], tail, p[2], y + h * s * 0.85, p[3], view.visBottom - (y + h * s * 0.85));
+    }
+  }
 }
 
 // ---------------- HUD ----------------
@@ -729,14 +762,25 @@ function drawSelect(ctx, g, view, font, display) {
     const rel = REL_BY_KEY[g.candidates[i]];
     const img = image('rel-' + rel.key);
     const enter = ease(Math.min(1, (t - i * 0.08) / 0.5));
-    const h = Math.min(520, view.bh * 0.5) * (order.length === 3 && i === 1 ? 0.94 : 1) * (g.round === 2 ? 1.12 : 1);
+    let h = Math.min(520, view.bh * 0.5) * (order.length === 3 && i === 1 ? 0.94 : 1) * (g.round === 2 ? 1.12 : 1);
+    // 安全区矮（Feed）时脚会悬在墙上：一半往下挪、一半放大，让脚落到地板线以下，牌子压在小腿前
+    const feet = s.y + s.h - 112;
+    const gap = Math.max(0, view.floorY + 24 - feet);
+    h += gap * 0.5;
     const bob = Math.sin(t * 3 + i * 1.7) * 6;
-    const top = s.y + s.h - 112 - h + bob + (1 - enter) * 60;
+    const top = feet + gap - h + bob + (1 - enter) * 60;
     ctx.save();
     ctx.globalAlpha = enter;
     if (img) drawImageFit(ctx, img, s.cx, top, h, false);
     drawEnvelope(ctx, s.cx, top + h * rel.anchor, 0.55 + 0.08 * Math.max(0, FACTIONS[rel.faction].start - 1), 1, font, Math.sin(t * 4 + i) * 0.08);
-    drawPlaque(ctx, rel, s.cx, s.y + s.h - 104, font, display);
+    ctx.restore();
+  });
+  // 牌子是点击目标，最后画，不能被前排亲戚挡住
+  order.forEach(function (i) {
+    const s = slots[i];
+    ctx.save();
+    ctx.globalAlpha = ease(Math.min(1, (t - i * 0.08) / 0.5));
+    drawPlaque(ctx, REL_BY_KEY[g.candidates[i]], s.cx, s.y + s.h - 104, font, display);
     ctx.restore();
   });
 }
@@ -904,7 +948,10 @@ export function drawScene(ctx, app, game, ui) {
     ctx.translate(-view.cx, -view.handsY);
   }
   const elderRound = g.round === 2 && (g.mode === 'play' || g.mode === 'banner' || g.mode === 'result');
-  drawBackground(ctx, app, elderRound ? 'bg-livingroom' : 'bg-hallway');
+  view.floorY = drawBackground(ctx, app, elderRound ? 'bg-livingroom' : 'bg-hallway');
+  // 妈妈站在地板上、你胳膊后面，腿被前景挡住；按成年人比例，不能比门框矮一大截
+  view.momH = Math.min(640, view.bh * 0.6);
+  view.momTop = view.floorY + 70 - view.momH;
 
   if (g.mode === 'select') {
     drawSelect(ctx, g, view, font, display);
@@ -986,6 +1033,38 @@ function drawStateMarks(ctx, g, view, rel, display) {
     ctx.fill();
   } else if (g.phase === 'windup' && !g.fakeNext) {
     text(ctx, '！', view.cx + 90, headY - 30, 60, '#FF5A4A', display, { stroke: INK, strokeWidth: 8 });
+  } else if (g.phase === 'tussle') {
+    drawTussle(ctx, g, view, display);
   }
+}
+
+function drawTussle(ctx, g, view, display) {
+  const y = view.box.top + view.bh * 0.5;
+  const pulse = 1 + 0.06 * Math.sin(g.pt * 18);
+  text(ctx, '推推搡搡！', view.cx, y, 64 * pulse, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 10 });
+  const goal = 10;
+  const w = Math.min(360, view.bw - 80);
+  const x = view.cx - w / 2;
+  const by = y + 54;
+  ctx.fillStyle = 'rgba(58,31,20,0.8)';
+  rr(ctx, x - 6, by - 6, w + 12, 36, 18);
+  ctx.fill();
+  ctx.fillStyle = g.tussleTaps >= goal ? '#FFD35A' : '#E8323C';
+  rr(ctx, x, by, w * Math.min(1, g.tussleTaps / goal), 24, 12);
+  ctx.fill();
+  ctx.fillStyle = CREAM;
+  rr(ctx, x, by + 34, w * Math.max(0, 1 - g.pt / g.pdur), 6, 3);
+  ctx.fill();
+  text(ctx, g.tussleTaps >= goal ? '推赢了！' : '连点推回去 ' + g.tussleTaps + '/' + goal, view.cx, by + 72, 30, CREAM, display, { stroke: INK, strokeWidth: 6 });
+}
+
+// 首屏贴图没到之前不画任何文字，背景图一到就先铺背景
+export function drawLoading(ctx, app) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#5A2A1A';
+  ctx.fillRect(0, 0, app.canvas.width, app.canvas.height);
+  if (!image('bg-hallway')) return;
+  app.applyDesignTransform(ctx);
+  drawBackground(ctx, app, 'bg-hallway');
 }
 

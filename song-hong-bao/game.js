@@ -19,6 +19,12 @@ const FAKE_TIME = 0.55;
 const SETTLE_TIME = 0.75;
 const BANNER_TIME = 1.7;
 const RESUME_TIME = 0.6;
+// 详情页拖着红包往兜里送时，亲戚的手停在原地等你，最多等这么久
+const GRIP_MAX = 1.5;
+// 详情页彩蛋「推推搡搡」：第二轮起第二次推中后，2 秒内连点够数就多推出一档；一局只出一次
+const TUSSLE_TIME = 2.0;
+const TUSSLE_GOAL = 10;
+const GRIP_PHASES = { offer: 1, windup: 1, fake: 1, thrust: 1, pushed: 1, raise: 1 };
 
 function pick(list, rng) {
   return list[Math.floor(rng() * list.length) % list.length];
@@ -60,6 +66,11 @@ export function createGame(options) {
     decayAt: HEART_DECAY,
     grabUsed: false,
     pocketHeld: false,
+    gripped: false,
+    gripT: 0,
+    detail: false,
+    tussleUsed: false,
+    tussleTaps: 0,
     mom: { phase: 'watch', t: 0, dur: 99 },
     bubble: null,
     momBubble: null,
@@ -150,6 +161,7 @@ export function createGame(options) {
     g.bubble = null;
     g.momBubble = g.round === 0 ? { text: MOM_LINES.hurry, t: 0, dur: 2.2 } : null;
     g.pocketHeld = false;
+    g.gripped = false;
   }
 
   function choose(i) {
@@ -244,6 +256,7 @@ export function createGame(options) {
   function finish(outcome, yuan, label) {
     g.slowmo = 1;
     g.pocketHeld = false;
+    g.gripped = false;
     const score = Math.round(yuan * (0.5 + g.manners / 100));
     g.settle = {
       outcome: outcome, yuan: yuan, label: label, score: score,
@@ -305,6 +318,12 @@ export function createGame(options) {
     const ph = g.phase;
     if (ph === 'enter' || ph === 'settle' || ph === 'gone' || ph === 'sneak' || ph === 'leave') return false;
     if (ph === 'doze') return wakeEarly();
+    if (ph === 'tussle') {
+      g.tussleTaps++;
+      emit('sfx', { name: 'push' });
+      if (g.tussleTaps % 3 === 0) emit('fx', { kind: 'push' });
+      return true;
+    }
     if (ph === 'cupEar') {
       emit('sfx', { name: 'push' });
       forced('装听不见', LINES.misheard);
@@ -336,6 +355,15 @@ export function createGame(options) {
       if (g.idx < maxIdx() && rng() < p) {
         g.pending = g.f.fakeRaise && rng() < g.f.fakeRaise ? 'fakeRaise' : 'raise';
       }
+      if (g.detail && g.round >= 1 && !g.tussleUsed && g.pushes === 2) {
+        g.tussleUsed = true;
+        g.tussleTaps = 0;
+        g.pending = '';
+        setPhase('tussle', TUSSLE_TIME);
+        say('哎呀跟我客气啥！拿着！', TUSSLE_TIME);
+        emit('tussle', { start: true });
+        return true;
+      }
       setPhase('pushed', PUSHED_TIME);
       say(perfect ? '推得漂亮' : pick(LINES.pushed, rng), 0.9);
       if (g.bubble) g.bubble.perfect = perfect;
@@ -360,7 +388,7 @@ export function createGame(options) {
   function take() {
     if (g.mode !== 'play' || g.resume > 0) return false;
     const ph = g.phase;
-    if (ph === 'enter' || ph === 'settle' || ph === 'gone' || ph === 'sneak' || ph === 'leave') return false;
+    if (ph === 'enter' || ph === 'settle' || ph === 'gone' || ph === 'sneak' || ph === 'leave' || ph === 'tussle') return false;
     if (ph === 'doze') return wakeEarly();
     takeNow(ph === 'thrust' || ph === 'giveup' ? ph : '');
     return true;
@@ -394,6 +422,29 @@ export function createGame(options) {
     g.pocketHeld = !!on && g.mode === 'play';
   }
 
+  function setDetail(on) {
+    g.detail = !!on;
+  }
+
+  function endTussle() {
+    const won = g.tussleTaps >= TUSSLE_GOAL;
+    emit('tussle', { won: won, taps: g.tussleTaps });
+    if (!won) {
+      say('推不过我吧～', 1.0);
+      return nextOffer(false);
+    }
+    addManners(10);
+    emit('fx', { kind: 'perfect' });
+    emit('sfx', { name: 'perfect' });
+    if (!raise()) nextOffer(false);
+    say('这孩子劲儿真大！再加点！', 1.3);
+  }
+
+  function setGripped(on) {
+    g.gripped = !!on && g.mode === 'play';
+    g.gripT = 0;
+  }
+
   // ---------------- 结算 ----------------
   function computeFinal() {
     const received = g.results.reduce(function (s, r) { return s + r.yuan; }, 0);
@@ -421,6 +472,7 @@ export function createGame(options) {
     g.final = null;
     g.games++;
     g.firstGame = false;
+    g.tussleUsed = false;
     enterSelect();
     emit('restart');
   }
@@ -452,7 +504,7 @@ export function createGame(options) {
       if (g.pt >= g.pdur) endRound();
       return;
     }
-    if (ph !== 'leave' && ph !== 'sneak') {
+    if (ph !== 'leave' && ph !== 'sneak' && ph !== 'tussle') {
       g.time += dt;
       tickMom(dt);
       if (g.time >= ROUND_TIME) {
@@ -479,6 +531,10 @@ export function createGame(options) {
       }
     }
     if (g.pt < g.pdur) return;
+    if (g.gripped && g.gripT < GRIP_MAX && GRIP_PHASES[ph]) {
+      g.gripT += dt;
+      return;
+    }
     switch (ph) {
       case 'offer': return afterOffer();
       case 'phone': return nextOffer(false);
@@ -496,6 +552,7 @@ export function createGame(options) {
       case 'leave': return finish('lost', 0, '被收回去了');
       case 'sneak': return forced('被偷塞', LINES.sneak);
       case 'cupEar': return nextOffer(false);
+      case 'tussle': return endTussle();
       case 'doze':
         say(LINES.wake, 1.4);
         if (!raise()) nextOffer(false);
@@ -557,6 +614,8 @@ export function createGame(options) {
     grab: grab,
     anyTap: anyTap,
     setPocketHeld: setPocketHeld,
+    setGripped: setGripped,
+    setDetail: setDetail,
     restart: restart,
     pauseForSwitch: pauseForSwitch,
     momWatching: momWatching,
