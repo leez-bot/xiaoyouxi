@@ -1,31 +1,38 @@
 /// <reference path="./.dy/dy.d.ts" />
-// 捏一下：按互动内容容器规范（container.md）做的双场景 Canvas 2D 参考模板：
+// 这个红包我不收：按互动内容容器规范（container.md）做的双场景 Canvas 2D：
 //   - Feed 页（scenes/feed.js）和详情页（scenes/detail.js）是同一个互动内容实例，共用画布和计分
 //   - Feed 首屏上报后预加载详情分包，切到详情才读取关卡并挂载
 //   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；还没收到场景（null）时按 Feed 处理
-//   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.onSafeAreaChange 到了就重排。没有快照时用保守留边
-//   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首个场景画出来、点按接好后调用它，标记 SDK 首屏就绪
-//   - 此模板使用宿主的详情跳转按钮，布局为它留出位置
+//   - 布局按安全区快照：优先 dy.watchSafeArea，旧 SDK 用 getSafeArea + onSafeAreaChange。没有快照时按 Feed / 详情各自的保守留边
+//   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首屏贴图到齐、点按接好后调用它，标记 SDK 首屏就绪
+//   - 详情入口是 Feed 里自绘的「双手上阵」按钮（openplay.json 的 customDetailEntryButton + dy.enterDetail()）
 // 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
-import { createBestScore } from './cloud-progress.js';
+import { createGameProgress } from './cloud-progress.js';
 import { createLayerCache } from './layer-cache.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { createScene as createFeedScene } from './scenes/feed.js';
+import { RELATIVES } from './data.js';
+import { onVisibility, loadDeferred } from './hongbao.js';
 
 const ready = dy.deferFeedReady();
 
-const TITLE = '送红包';
+const TITLE = '这个红包我不收';
 const W = 720;
 const H = 1560;
 const MIN_HIT = 88;
 // 没有宿主快照时的保守留边（设计坐标，container.md「安全区」）
-const FALLBACK = { left: 56, top: 196, right: W * 0.8, bottom: H * 0.75 };
+const FALLBACK = {
+  feed: { left: W * 0.2, top: H * 0.15, right: W * 0.8, bottom: H * 0.75 },
+  detail: { left: W * 0.12, top: H * 0.15, right: W * 0.88, bottom: H * 0.9 },
+};
 
 // ---------------- 画布和坐标 ----------------
 const canvas = document.createElement('canvas');
 document.body.appendChild(canvas);
 const view = { dpr: 0, scale: 1, ox: 0, oy: 0 };
+// 设计区以外还露出的部分（设计坐标），背景要铺进去，不留黑边
+const bleed = { left: 0, top: 0, right: 0, bottom: 0 };
 
 function applyCanvasSize() {
   const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -38,15 +45,20 @@ function applyCanvasSize() {
   view.scale = Math.min(canvas.width / W, canvas.height / H);
   view.ox = (canvas.width - W * view.scale) / 2;
   view.oy = (canvas.height - H * view.scale) / 2;
+  bleed.left = bleed.right = view.ox / view.scale;
+  bleed.top = bleed.bottom = view.oy / view.scale;
   return true;
 }
 
 // 先确定主画布尺寸再取 2D 上下文，避免首屏重复重建底层 RenderBuffer。
 applyCanvasSize();
 const ctx = canvas.getContext('2d');
-let snapshot = dy.getSafeArea();
+// Feed 和详情的兜底留边不同，按当前要显示的场景取
+let layoutScene = 'feed';
+let snapshot = typeof dy.watchSafeArea === 'function' ? null : dy.getSafeArea();
 let box = layoutBox();
 let font = 'sans-serif';
+let display = 'sans-serif';
 
 // 逻辑像素（安全区快照）换成设计坐标 720×1560
 function toDesign(x, y) {
@@ -71,7 +83,7 @@ function usable(rect) {
 
 // layoutBox 是能放按钮和文字的最大矩形：在 safeArea 里，避开每一块 avoidAreas；放不下时为 null
 function layoutBox() {
-  if (!snapshot) return FALLBACK;
+  if (!snapshot) return FALLBACK[layoutScene];
   const safe = designRect(snapshot.safeArea);
   let candidates = [{ left: Math.max(0, safe.left), top: Math.max(0, safe.top), right: Math.min(W, safe.right), bottom: Math.min(H, safe.bottom) }];
   snapshot.avoidAreas.forEach(function (raw) {
@@ -98,15 +110,12 @@ function layoutBox() {
 }
 
 // ---------------- 共享状态（Feed 和详情页共用） ----------------
-const highScore = createBestScore(invalidate);
+const progress = createGameProgress(invalidate, RELATIVES.map(function (r) { return r.key; }));
 const store = {
-  score: 0,
-  get best() { return highScore.best; },
-  recordBest: highScore.record,
-  addScore(delta) {
-    this.score += delta;
-    this.recordBest(this.score);
-  },
+  get best() { return progress.best; },
+  get met() { return progress.met; },
+  recordBest: progress.record,
+  meet: progress.meet,
 };
 
 let lastVibrateAt = 0;
@@ -124,6 +133,10 @@ const app = {
   get font() {
     return font;
   },
+  get display() {
+    return display;
+  },
+  bleed: bleed,
   // box 是当前能放按钮和文字的矩形（设计坐标），放不下时为 null
   get box() {
     return box;
@@ -191,12 +204,14 @@ function render() {
 // 首个场景画出来、点按接好、有地方放按钮时调用 ready，只调一次
 function markReady() {
   if (readyCalled || paused || !active || activeName !== wanted || !box) return;
+  if (active.isReady && !active.isReady()) return;
   readyCalled = true;
   ready();
   setTimeout(function () {
-    void highScore.start();
+    void progress.start();
     prefetchDetailIfFeed();
-    loadFont().catch(function (err) { console.warn('[font] 中文字体加载失败', err); });
+    loadDeferred();
+    loadFonts();
   }, 0);
 }
 
@@ -211,6 +226,8 @@ function switchScene(name) {
   if (switching || name === activeName || loadFailed) return;
   if (loaded[name]) {
     if (active) active.unmount();
+    layoutScene = name === 'detail' ? 'detail' : 'feed';
+    box = layoutBox();
     active = loaded[name]();
     activeName = name;
     active.mount(app);
@@ -254,7 +271,7 @@ function relayout(sizeChanged) {
 
 function resize() {
   const sizeChanged = applyCanvasSize();
-  snapshot = dy.getSafeArea();
+  if (typeof dy.watchSafeArea !== 'function') snapshot = dy.getSafeArea();
   relayout(sizeChanged);
 }
 
@@ -276,10 +293,12 @@ function resize() {
   });
 });
 window.addEventListener('resize', resize);
-dy.onSafeAreaChange(function (next) {
-  snapshot = next;
+function onSafeArea(next) {
+  snapshot = next || null;
   relayout(applyCanvasSize());
-});
+}
+if (typeof dy.watchSafeArea === 'function') dy.watchSafeArea(onSafeArea);
+else dy.onSafeAreaChange(onSafeArea);
 
 function invalidate() {
   if (paused || frameId !== null) return;
@@ -299,31 +318,37 @@ function frame(now) {
   if (animating && frameId === null) frameId = requestAnimationFrame(frame);
 }
 
-async function loadFont() {
-  const path = 'fonts/NotoSansSC-Subset.ttf';
+async function loadFont(path, name) {
   let family = dy.loadFont?.(path);
   if (!family && typeof FontFace === 'function' && document.fonts) {
-    const face = await new FontFace('GameFont', 'url(' + path + ')').load();
+    const face = await new FontFace(name, 'url(' + path + ')').load();
     document.fonts.add(face);
     family = face.family;
   }
-  if (family) {
-    font = JSON.stringify(family) + ', sans-serif';
-    invalidate();
-  }
+  return family ? JSON.stringify(family) + ', sans-serif' : null;
+}
+
+function loadFonts() {
+  loadFont('fonts/NotoSansSC-Bold-Subset.ttf', 'GameFont').then(function (f) {
+    if (f) { font = f; invalidate(); }
+  }).catch(function (err) { console.warn('[font] 正文字体加载失败', err); });
+  loadFont('fonts/ZCOOLKuaiLe-Subset.ttf', 'GameDisplay').then(function (f) {
+    if (f) { display = f; invalidate(); }
+  }).catch(function (err) { console.warn('[font] 标题字体加载失败', err); });
 }
 
 // ---------------- 启动 ----------------
 if (typeof dy.setPreferredFramesPerSecond === 'function') dy.setPreferredFramesPerSecond(60);
 dy.onLifecycleChange(function (state) {
   paused = !state.visible;
+  onVisibility(state.visible, state.scene ?? 'feed');
   if (paused) {
     active?.cancelPress?.();
     if (frameId !== null) cancelAnimationFrame(frameId);
     frameId = null;
     return;
   }
-  if (state.type === 'show') void highScore.start();
+  if (state.type === 'show') void progress.start();
   switchScene(state.scene ?? 'feed');
   if (readyCalled && state.type === 'show') setTimeout(prefetchDetailIfFeed, 0);
   invalidate();

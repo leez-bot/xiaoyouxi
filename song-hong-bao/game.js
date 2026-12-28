@@ -1,0 +1,565 @@
+// 「这个红包我不收」的规则状态机。不碰 DOM，Feed、详情和模拟脚本共用。
+// 判定只看点下那一刻的状态，不按点击次数、频率或间隔计分。
+
+import {
+  LADDER, NORMAL_MAX, ELDER_MAX, ROUND_TIME, HEART_DECAY, START_MANNERS,
+  FACTIONS, RELATIVES, REL_BY_KEY, LINES, MOM_LINES, TIERS,
+} from './data.js';
+
+const ROUNDS = 3;
+const ENTER_TIME = 0.6;
+const PUSHED_TIME = 0.42;
+const RAISE_TIME = 0.7;
+const LEAVE_TIME = 1.0;
+const PHONE_TIME = 2.0;
+const DOZE_TIME = 1.5;
+const CUP_EAR_TIME = 1.0;
+const SNEAK_TIME = 0.6;
+const FAKE_TIME = 0.55;
+const SETTLE_TIME = 0.75;
+const BANNER_TIME = 1.7;
+const RESUME_TIME = 0.6;
+
+function pick(list, rng) {
+  return list[Math.floor(rng() * list.length) % list.length];
+}
+
+function between(range, rng) {
+  return range[0] + (range[1] - range[0]) * rng();
+}
+
+function shuffle(list, rng) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = out[i]; out[i] = out[j]; out[j] = tmp;
+  }
+  return out;
+}
+
+export function createGame(options) {
+  const rng = (options && options.rng) || Math.random;
+  const g = {
+    mode: 'select',
+    round: 0,
+    results: [],
+    used: [],
+    candidates: [],
+    modeT: 0,
+    rel: null,
+    f: null,
+    phase: '',
+    pt: 0,
+    pdur: 0,
+    hearts: 0,
+    maxHearts: 0,
+    idx: 0,
+    pushes: 0,
+    manners: START_MANNERS,
+    time: 0,
+    decayAt: HEART_DECAY,
+    grabUsed: false,
+    pocketHeld: false,
+    mom: { phase: 'watch', t: 0, dur: 99 },
+    bubble: null,
+    momBubble: null,
+    hint: null,
+    pending: '',
+    fakeNext: false,
+    dozeAt: 0,
+    phoneAt: 0,
+    phoneDone: true,
+    settle: null,
+    resume: 0,
+    slowmo: 1,
+    taught: {},
+    firstGame: true,
+    games: 0,
+    events: [],
+    final: null,
+  };
+
+  function emit(type, data) {
+    g.events.push(Object.assign({ type: type }, data || {}));
+  }
+
+  function say(text, dur) {
+    g.bubble = { text: text, t: 0, dur: dur || 1.4 };
+  }
+
+  function momSay(text) {
+    g.momBubble = { text: text, t: 0, dur: 1.5 };
+  }
+
+  function hint(text, key) {
+    if (!g.firstGame || g.taught[key]) return;
+    g.taught[key] = true;
+    g.hint = { text: text, t: 0, dur: 1.8 };
+  }
+
+  function momWatching() {
+    return g.mom.phase === 'watch' || g.mom.phase === 'turnAway';
+  }
+
+  function setPhase(name, dur) {
+    g.phase = name;
+    g.pt = 0;
+    g.pdur = dur;
+  }
+
+  function addManners(delta) {
+    g.manners = Math.max(0, Math.min(100, g.manners + delta));
+    emit('manners', { delta: delta });
+  }
+
+  function maxIdx() {
+    return g.f.elder ? ELDER_MAX : NORMAL_MAX;
+  }
+
+  function amount() {
+    return LADDER[g.idx];
+  }
+
+  // ---------------- 选人 ----------------
+  function drawCandidates() {
+    const pool = RELATIVES.filter(function (r) { return !r.elder && g.used.indexOf(r.key) < 0; });
+    if (g.round === 2) {
+      const dad = shuffle(RELATIVES.filter(function (r) { return r.elder && r.side === 'father'; }), rng)[0];
+      const mom = shuffle(RELATIVES.filter(function (r) { return r.elder && r.side === 'mother'; }), rng)[0];
+      return rng() < 0.5 ? [dad.key, mom.key] : [mom.key, dad.key];
+    }
+    if (g.round === 0 && g.games === 0) {
+      const rest = pool.filter(function (r) { return r.key !== 'gugu' && r.key !== 'dayi'; });
+      return ['gugu', pick(rest, rng).key, 'dayi'];
+    }
+    for (let tries = 0; tries < 60; tries++) {
+      const picked = shuffle(pool, rng).slice(0, 3);
+      const sides = picked.map(function (r) { return r.side; });
+      const ok = sides.indexOf('father') >= 0 && sides.indexOf('mother') >= 0 &&
+        (g.round !== 0 || picked.some(function (r) { return r.faction === 'keqi'; }));
+      if (ok) return picked.map(function (r) { return r.key; });
+    }
+    return shuffle(pool, rng).slice(0, 3).map(function (r) { return r.key; });
+  }
+
+  function enterSelect() {
+    g.mode = 'select';
+    g.modeT = 0;
+    g.candidates = drawCandidates();
+    g.rel = null;
+    g.bubble = null;
+    g.momBubble = g.round === 0 ? { text: MOM_LINES.hurry, t: 0, dur: 2.2 } : null;
+    g.pocketHeld = false;
+  }
+
+  function choose(i) {
+    if (g.mode !== 'select' || g.modeT < 0.25) return false;
+    const key = g.candidates[i];
+    if (!key) return false;
+    g.rel = REL_BY_KEY[key];
+    const base = FACTIONS[g.rel.faction];
+    const scale = g.round === 1 ? 0.85 : 1;
+    g.f = Object.assign({}, base, { window: base.window * scale, perfect: base.perfect * scale });
+    g.mode = 'play';
+    g.modeT = 0;
+    g.hearts = g.f.hearts;
+    g.maxHearts = g.f.hearts;
+    g.idx = g.f.start;
+    g.pushes = 0;
+    g.manners = START_MANNERS;
+    g.time = 0;
+    g.decayAt = HEART_DECAY;
+    g.grabUsed = false;
+    g.pending = '';
+    g.fakeNext = false;
+    g.settle = null;
+    g.bubble = null;
+    g.momBubble = null;
+    g.dozeAt = g.f.doze ? 2.5 + rng() * 3 : 0;
+    g.phoneDone = g.f.elder || rng() > 0.35;
+    g.phoneAt = 4 + rng() * 5;
+    g.mom = g.round === 0 ? { phase: 'watch', t: 0, dur: 999 } : { phase: 'watch', t: 0, dur: between([3, 5], rng) };
+    setPhase('enter', ENTER_TIME);
+    emit('sfx', { name: 'gong' });
+    return true;
+  }
+
+  // ---------------- 亲戚节奏 ----------------
+  function nextOffer(short) {
+    if (g.hearts <= 0) return startGiveup();
+    const dur = short ? 0.3 : between(g.f.offer, rng);
+    setPhase('offer', dur);
+    if (!short && rng() < 0.7) say(pick(LINES.offer[g.rel.faction], rng), Math.min(1.6, dur + 0.3));
+  }
+
+  function afterOffer() {
+    if (g.f.doze && g.dozeAt > 0 && g.time >= g.dozeAt) {
+      g.dozeAt = 0;
+      setPhase('doze', DOZE_TIME);
+      say(LINES.doze, DOZE_TIME);
+      emit('sfx', { name: 'tell' });
+      return;
+    }
+    if (g.f.cupEar && rng() < g.f.cupEar) {
+      setPhase('cupEar', CUP_EAR_TIME);
+      say(LINES.cupEar, CUP_EAR_TIME);
+      return;
+    }
+    g.fakeNext = !!g.f.fakeThrust && rng() < g.f.fakeThrust;
+    setPhase('windup', between(g.f.windup, rng));
+    if (g.fakeNext) say(LINES.fake, 0.9);
+    emit('sfx', { name: 'tell' });
+  }
+
+  function startThrust() {
+    setPhase('thrust', g.f.window);
+    if (g.firstGame && !g.taught.push) {
+      g.slowmo = 0.5;
+      hint('推！', 'push');
+    }
+  }
+
+  function startGiveup() {
+    if (g.f.elder) return nextOffer(false);
+    setPhase('giveup', g.f.giveup);
+    say(g.rel.faction === 'haoshuang' ? LINES.giveupHaoshuang : pick(LINES.giveup, rng), g.f.giveup + 0.4);
+    emit('sfx', { name: 'heart' });
+    hint('快收！', 'giveup');
+  }
+
+  function startLeave(line) {
+    setPhase('leave', LEAVE_TIME);
+    if (line) say(line, 1.2);
+    emit('sfx', { name: 'fail' });
+    if (!g.grabUsed) hint('拽袖子！', 'grab');
+  }
+
+  function loseHeart() {
+    if (!isFinite(g.hearts)) return;
+    g.hearts = Math.max(0, g.hearts - 1);
+    emit('heart', { left: g.hearts });
+  }
+
+  // ---------------- 结束一轮 ----------------
+  function finish(outcome, yuan, label) {
+    g.slowmo = 1;
+    g.pocketHeld = false;
+    const score = Math.round(yuan * (0.5 + g.manners / 100));
+    g.settle = {
+      outcome: outcome, yuan: yuan, label: label, score: score,
+      manners: g.manners, time: g.time, rel: g.rel.key,
+    };
+    setPhase(outcome === 'lost' ? 'gone' : 'settle', SETTLE_TIME);
+    if (yuan > 0) {
+      emit('sfx', { name: 'take' });
+      emit('fx', { kind: 'pocket', yuan: yuan });
+      emit('vibrate');
+    }
+  }
+
+  function takeNow(source) {
+    let yuan = amount();
+    let label = '收下了';
+    if (source === 'giveup') {
+      yuan = Math.round(yuan * 1.1);
+      label = '见好就收';
+      addManners(10);
+    } else if (source === 'thrust') {
+      label = '顺势收下';
+      addManners(5);
+    }
+    if (momWatching() && g.pushes < 2) {
+      addManners(-30);
+      momSay(MOM_LINES.glare);
+      emit('fx', { kind: 'glare' });
+    }
+    say(pick(LINES.take, rng), 1.2);
+    finish('take', yuan, label);
+  }
+
+  function forced(label, line) {
+    if (g.pocketHeld && label === '被硬塞') return takeNow('thrust');
+    if (g.pushes === 0 && momWatching() && label === '被硬塞') {
+      addManners(-15);
+      momSay(MOM_LINES.noPush);
+      emit('fx', { kind: 'glare' });
+    }
+    say(line || LINES.forced, 1.2);
+    finish('forced', amount(), label);
+  }
+
+  function raise() {
+    if (g.idx >= maxIdx()) return false;
+    g.idx = Math.min(maxIdx(), g.idx + g.f.step);
+    setPhase('raise', RAISE_TIME);
+    say(pick(LINES.raise, rng), 1.1);
+    emit('sfx', { name: 'raise' });
+    emit('fx', { kind: 'raise', yuan: amount() });
+    emit('vibrate');
+    return true;
+  }
+
+  // ---------------- 玩家动作 ----------------
+  function push() {
+    if (g.mode !== 'play' || g.resume > 0) return false;
+    const ph = g.phase;
+    if (ph === 'enter' || ph === 'settle' || ph === 'gone' || ph === 'sneak' || ph === 'leave') return false;
+    if (ph === 'doze') return wakeEarly();
+    if (ph === 'cupEar') {
+      emit('sfx', { name: 'push' });
+      forced('装听不见', LINES.misheard);
+      return true;
+    }
+    if (ph === 'thrust') {
+      const center = g.pdur / 2;
+      const perfect = Math.abs(g.pt - center) <= g.f.perfect / 2;
+      g.slowmo = 1;
+      if (g.f.sneak && !perfect) {
+        setPhase('sneak', SNEAK_TIME);
+        say(LINES.sneak, 1.2);
+        emit('sfx', { name: 'push' });
+        return true;
+      }
+      g.pushes++;
+      if (g.pocketHeld && momWatching()) {
+        addManners(-20);
+        momSay(MOM_LINES.pocketOpen);
+        emit('fx', { kind: 'glare' });
+      }
+      addManners(perfect ? 10 : 5);
+      loseHeart();
+      emit('sfx', { name: perfect ? 'perfect' : 'push' });
+      emit('fx', { kind: perfect ? 'perfect' : 'push' });
+      emit('vibrate');
+      const p = g.f.raise[perfect ? 0 : 1];
+      g.pending = '';
+      if (g.idx < maxIdx() && rng() < p) {
+        g.pending = g.f.fakeRaise && rng() < g.f.fakeRaise ? 'fakeRaise' : 'raise';
+      }
+      setPhase('pushed', PUSHED_TIME);
+      say(perfect ? '推得漂亮' : pick(LINES.pushed, rng), 0.9);
+      if (g.bubble) g.bubble.perfect = perfect;
+      if (g.pushes === 1) hint('推两下再收', 'twice');
+      return true;
+    }
+    // 没在塞的时候推 = 推空
+    emit('sfx', { name: 'whiff' });
+    emit('fx', { kind: 'whiff' });
+    if (g.f.sneak) {
+      setPhase('sneak', SNEAK_TIME);
+      say(LINES.sneak, 1.2);
+      return true;
+    }
+    addManners(-5);
+    loseHeart();
+    say(pick(LINES.whiff, rng), 0.9);
+    if (g.hearts <= 0 && (ph === 'offer' || ph === 'phone' || ph === 'windup' || ph === 'fake')) startGiveup();
+    return true;
+  }
+
+  function take() {
+    if (g.mode !== 'play' || g.resume > 0) return false;
+    const ph = g.phase;
+    if (ph === 'enter' || ph === 'settle' || ph === 'gone' || ph === 'sneak' || ph === 'leave') return false;
+    if (ph === 'doze') return wakeEarly();
+    takeNow(ph === 'thrust' || ph === 'giveup' ? ph : '');
+    return true;
+  }
+
+  function grab() {
+    if (g.mode !== 'play' || g.phase !== 'leave' || g.grabUsed) return false;
+    g.grabUsed = true;
+    addManners(-40);
+    say(LINES.grab, 1.2);
+    momSay(MOM_LINES.grab);
+    emit('sfx', { name: 'grab' });
+    emit('fx', { kind: 'grab' });
+    finish('grab', amount(), '最后一拽');
+    return true;
+  }
+
+  function wakeEarly() {
+    emit('sfx', { name: 'push' });
+    forced('被叫醒', LINES.wakeEarly);
+    return true;
+  }
+
+  // 打盹时点任何地方都会叫醒他
+  function anyTap() {
+    if (g.mode === 'play' && g.phase === 'doze' && g.resume <= 0) return wakeEarly();
+    return false;
+  }
+
+  function setPocketHeld(on) {
+    g.pocketHeld = !!on && g.mode === 'play';
+  }
+
+  // ---------------- 结算 ----------------
+  function computeFinal() {
+    const received = g.results.reduce(function (s, r) { return s + r.yuan; }, 0);
+    const score = g.results.reduce(function (s, r) { return s + r.score; }, 0);
+    const avg = g.results.reduce(function (s, r) { return s + r.manners; }, 0) / g.results.length;
+    const got = g.results.filter(function (r) { return r.yuan > 0; }).length;
+    const keepRate = avg >= 90 ? 1 : avg >= 70 ? 0.2 : avg >= 40 ? 0.1 : 0;
+    const kept = Math.round(received * keepRate);
+    let tier = TIERS[4];
+    if (got === 3 && avg >= 90) tier = TIERS[0];
+    else if (got === 3 && avg >= 70) tier = TIERS[1];
+    else if (got === 3) tier = TIERS[2];
+    else if (got === 2) tier = TIERS[3];
+    const best = g.results.reduce(function (b, r) { return r.yuan > b.yuan ? r : b; }, g.results[0]);
+    return {
+      received: received, score: score, manners: Math.round(avg), keepRate: keepRate,
+      kept: kept, handed: received - kept, tier: tier, got: got, best: best,
+    };
+  }
+
+  function restart() {
+    g.round = 0;
+    g.results = [];
+    g.used = [];
+    g.final = null;
+    g.games++;
+    g.firstGame = false;
+    enterSelect();
+    emit('restart');
+  }
+
+  // ---------------- 时间推进 ----------------
+  function tickMom(dt) {
+    const m = g.mom;
+    m.t += dt;
+    if (m.t < m.dur) return;
+    const turnedBefore = momWatching();
+    if (g.round === 0 && m.phase === 'watch') { m.t = 0; return; }
+    m.t = 0;
+    if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.4; }
+    else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between([2, 3], rng); }
+    else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.4; }
+    else { m.phase = 'watch'; m.dur = between([3, 5], rng); }
+    if (m.phase === 'turnAway' || m.phase === 'turnBack') emit('sfx', { name: 'tell' });
+    if (turnedBefore && !momWatching() && g.round === 1) hint('妈没看！', 'momAway');
+  }
+
+  function tickPlay(dt) {
+    g.pt += dt;
+    const ph = g.phase;
+    if (ph === 'enter') {
+      if (g.pt >= g.pdur) nextOffer(false);
+      return;
+    }
+    if (ph === 'settle' || ph === 'gone') {
+      if (g.pt >= g.pdur) endRound();
+      return;
+    }
+    if (ph !== 'leave' && ph !== 'sneak') {
+      g.time += dt;
+      tickMom(dt);
+      if (g.time >= ROUND_TIME) {
+        if (g.f.elder) return forced('开饭了', LINES.timeout);
+        return startLeave(LINES.timeout);
+      }
+      if (isFinite(g.hearts) && g.time >= g.decayAt) {
+        g.decayAt += HEART_DECAY;
+        if (g.hearts > 0) {
+          loseHeart();
+          if (ph !== 'thrust' && ph !== 'giveup') say(LINES.decay, 1.2);
+          if (g.hearts <= 0 && (ph === 'offer' || ph === 'phone' || ph === 'windup')) return startGiveup();
+        }
+      }
+      if (!g.phoneDone && ph === 'offer' && g.time >= g.phoneAt) {
+        g.phoneDone = true;
+        setPhase('phone', PHONE_TIME);
+        say(LINES.phone, PHONE_TIME);
+        emit('sfx', { name: 'phone' });
+        g.mom.phase = 'chat';
+        g.mom.t = 0;
+        g.mom.dur = PHONE_TIME;
+        return;
+      }
+    }
+    if (g.pt < g.pdur) return;
+    switch (ph) {
+      case 'offer': return afterOffer();
+      case 'phone': return nextOffer(false);
+      case 'windup':
+        if (g.fakeNext) { setPhase('fake', FAKE_TIME); return; }
+        return startThrust();
+      case 'fake': return nextOffer(false);
+      case 'thrust': return forced('被硬塞');
+      case 'pushed':
+        if (g.pending === 'raise' && raise()) { g.pending = ''; return; }
+        if (g.pending === 'fakeRaise') { g.pending = ''; setPhase('raise', RAISE_TIME); say(LINES.fakeRaise, 1.3); return; }
+        return nextOffer(g.f.double && rng() < g.f.double);
+      case 'raise': return nextOffer(false);
+      case 'giveup': return startLeave('');
+      case 'leave': return finish('lost', 0, '被收回去了');
+      case 'sneak': return forced('被偷塞', LINES.sneak);
+      case 'cupEar': return nextOffer(false);
+      case 'doze':
+        say(LINES.wake, 1.4);
+        if (!raise()) nextOffer(false);
+        return;
+    }
+  }
+
+  function endRound() {
+    g.results.push(g.settle);
+    g.used.push(g.rel.key);
+    emit('roundEnd', { result: g.settle });
+    g.mode = 'banner';
+    g.modeT = 0;
+    if (g.settle.yuan > 0) emit('sfx', { name: 'firecracker' });
+  }
+
+  function tick(dt) {
+    if (g.resume > 0) {
+      g.resume = Math.max(0, g.resume - dt);
+      return;
+    }
+    const scaled = dt * g.slowmo;
+    g.modeT += dt;
+    if (g.bubble) { g.bubble.t += dt; if (g.bubble.t > g.bubble.dur) g.bubble = null; }
+    if (g.momBubble) { g.momBubble.t += dt; if (g.momBubble.t > g.momBubble.dur) g.momBubble = null; }
+    if (g.hint) { g.hint.t += dt; if (g.hint.t > g.hint.dur) g.hint = null; }
+    if (g.mode === 'play') tickPlay(scaled);
+    else if (g.mode === 'banner' && g.modeT >= BANNER_TIME) {
+      if (g.round < ROUNDS - 1) {
+        g.round++;
+        enterSelect();
+      } else {
+        g.mode = 'result';
+        g.modeT = 0;
+        g.final = computeFinal();
+        emit('final', { final: g.final });
+        emit('sfx', { name: 'cheer' });
+      }
+    }
+  }
+
+  function pauseForSwitch() {
+    if (g.mode === 'play' && g.phase !== 'enter') g.resume = RESUME_TIME;
+  }
+
+  function drain() {
+    return g.events.splice(0, g.events.length);
+  }
+
+  enterSelect();
+
+  return {
+    state: g,
+    drain: drain,
+    tick: tick,
+    choose: choose,
+    push: push,
+    take: take,
+    grab: grab,
+    anyTap: anyTap,
+    setPocketHeld: setPocketHeld,
+    restart: restart,
+    pauseForSwitch: pauseForSwitch,
+    momWatching: momWatching,
+    amount: amount,
+  };
+}

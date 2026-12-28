@@ -69,22 +69,35 @@ export function createCloudProgress(snapshot, restore) {
   return { start, changed };
 }
 
-// 最高分可直接按较大值合并，包括云档返回前刚刚完成的一局。
-export function createBestScore(onRestore) {
+// 最高分按较大值合并，已拜年名单取并集，包括云档返回前刚刚完成的一局。
+export function createGameProgress(onRestore, validKeys) {
   let best = 0;
-  const cloud = createCloudProgress(() => ({ best }), record => {
+  const met = new Set();
+  const cloud = createCloudProgress(() => ({ best, met: Array.from(met) }), record => {
     if (!Number.isSafeInteger(record?.best) || record.best < 0) throw new Error('无效的最高分');
+    const keys = Array.isArray(record.met) ? record.met.filter(k => validKeys.includes(k)) : [];
+    let changed = false;
     if (record.best > best) {
       best = record.best;
-      onRestore?.();
+      changed = true;
     }
+    keys.forEach(k => {
+      if (!met.has(k)) { met.add(k); changed = true; }
+    });
+    if (changed) onRestore?.();
   });
   return {
     get best() { return best; },
+    get met() { return met.size; },
     start: cloud.start,
     record(score) {
       if (!Number.isSafeInteger(score) || score <= best) return;
       best = score;
+      cloud.changed();
+    },
+    meet(key) {
+      if (!validKeys.includes(key) || met.has(key)) return;
+      met.add(key);
       cloud.changed();
     },
   };

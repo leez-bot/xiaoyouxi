@@ -1,0 +1,991 @@
+// 画面：布局、角色姿态补间、红包、HUD、气泡、粒子、轮间横幅和结算。
+// 只用标准 Canvas 2D；不每帧建渐变、不用 shadowBlur、clip、filter。
+
+import { image } from './assets.js';
+import { LADDER, REL_BY_KEY, FACTIONS } from './data.js';
+
+const MIN_HIT = 88;
+const RED = '#C8102E';
+const DEEP_RED = '#8E0E1F';
+const GOLD = '#F4C15D';
+const BRIGHT_GOLD = '#FFE08A';
+const CREAM = '#FFF1D6';
+const INK = '#3A1F14';
+
+// ---------------- 布局 ----------------
+export function layout(box, detail, rel) {
+  const bw = box.right - box.left;
+  const bh = box.bottom - box.top;
+  const cx = (box.left + box.right) / 2;
+  const relH = Math.min(900, bh * 0.92);
+  const relTop = box.top + bh * 0.22;
+  const anchor = rel ? rel.anchor : 0.4;
+  const handsY = relTop + anchor * relH;
+  const pocketTop = box.top + bh * 0.74;
+  const pocket = { x: box.left, y: pocketTop, w: Math.max(MIN_HIT * 2, bw * 0.44), h: box.bottom - 12 - pocketTop };
+  const pushTop = relTop + relH * 0.04;
+  const pushBottom = Math.min(handsY + 140, pocketTop - 8);
+  const push = { x: Math.max(box.left, cx - 170), y: pushTop, w: Math.min(340, bw), h: pushBottom - pushTop };
+  const entry = detail ? null : { x: box.right - 190, y: box.bottom - 40 - MIN_HIT, w: 190, h: MIN_HIT };
+  const again = { x: cx - 140, y: (entry ? entry.y - 16 : box.bottom - 40) - MIN_HIT, w: 280, h: MIN_HIT };
+  return {
+    box: box, bw: bw, bh: bh, cx: cx, relH: relH, relTop: relTop, handsY: handsY,
+    pocket: pocket, push: push, entry: entry, again: again, detail: detail,
+    momX: box.left + bw * 0.16, momTop: box.top + bh * 0.1, momH: Math.min(460, bh * 0.48),
+    hand: { x: box.left + bw * 0.78, y: box.top + bh * 0.83 },
+  };
+}
+
+export function candidateSlots(view, count) {
+  const b = view.box;
+  const slotW = view.bw / count;
+  const top = b.top + view.bh * 0.2;
+  const bottom = b.top + view.bh * 0.86;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push({ x: b.left + slotW * i, y: top, w: slotW, h: bottom - top, cx: b.left + slotW * (i + 0.5) });
+  }
+  return out;
+}
+
+export function inRect(p, r) {
+  return !!r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+}
+
+// ---------------- 小工具 ----------------
+function rr(ctx, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function heart(ctx, x, y, s) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + s * 0.35);
+  ctx.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.35);
+  ctx.bezierCurveTo(x - s * 0.5, y + s * 0.65, x, y + s * 0.85, x, y + s);
+  ctx.bezierCurveTo(x, y + s * 0.85, x + s * 0.5, y + s * 0.65, x + s * 0.5, y + s * 0.35);
+  ctx.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.35);
+  ctx.closePath();
+}
+
+function text(ctx, str, x, y, size, color, fontFamily, opts) {
+  opts = opts || {};
+  ctx.font = (opts.weight || '') + ' ' + size + 'px ' + fontFamily;
+  ctx.textAlign = opts.align || 'center';
+  ctx.textBaseline = opts.baseline || 'middle';
+  if (opts.stroke) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = opts.strokeWidth || Math.max(4, size * 0.18);
+    ctx.strokeStyle = opts.stroke;
+    ctx.strokeText(str, x, y);
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+}
+
+function wrap(ctx, str, maxW) {
+  const lines = [];
+  let line = '';
+  for (const ch of str) {
+    if (ctx.measureText(line + ch).width > maxW && line) {
+      lines.push(line);
+      line = ch;
+    } else {
+      line += ch;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function ease(t) {
+  t = Math.max(0, Math.min(1, t));
+  return 1 - (1 - t) * (1 - t) * (1 - t);
+}
+
+function backOut(t) {
+  t = Math.max(0, Math.min(1, t));
+  const c = 1.9;
+  return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+}
+
+function drawImageFit(ctx, img, cx, top, h, flip, alpha) {
+  if (!img) return null;
+  const w = img.width / img.height * h;
+  ctx.save();
+  if (alpha !== undefined) ctx.globalAlpha *= alpha;
+  if (flip) {
+    ctx.translate(cx, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, -w / 2, top, w, h);
+  } else {
+    ctx.drawImage(img, cx - w / 2, top, w, h);
+  }
+  ctx.restore();
+  return { x: cx - w / 2, y: top, w: w, h: h };
+}
+
+// 背景铺满整个视口（含设计区外露出的部分），不留黑边
+function drawBackground(ctx, app, name) {
+  const img = image(name) || image('bg-hallway');
+  const b = app.bleed;
+  const vw = app.W + b.left + b.right;
+  const vh = app.H + b.top + b.bottom;
+  ctx.fillStyle = '#5A2A1A';
+  ctx.fillRect(-b.left, -b.top, vw, vh);
+  if (!img) return;
+  const s = Math.max(vw / img.width, vh / img.height);
+  const dw = img.width * s;
+  const dh = img.height * s;
+  ctx.drawImage(img, (app.W - dw) / 2, (app.H - dh) / 2, dw, dh);
+}
+
+// ---------------- 粒子和飘字（上限 60） ----------------
+const fx = { parts: [], pops: [], shake: 0, flash: 0, flashColor: '', zoom: 0, pocketGlow: 0, glare: 0, envFly: null };
+
+export function resetFx() {
+  fx.parts.length = 0;
+  fx.pops.length = 0;
+  fx.shake = 0;
+  fx.flash = 0;
+  fx.zoom = 0;
+  fx.pocketGlow = 0;
+  fx.glare = 0;
+  fx.envFly = null;
+}
+
+function burst(x, y, n, kind) {
+  for (let i = 0; i < n && fx.parts.length < 60; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 260 + Math.random() * 420;
+    fx.parts.push({
+      x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 260,
+      life: 0, max: 0.8 + Math.random() * 0.5, kind: kind,
+      rot: Math.random() * 6, vr: (Math.random() - 0.5) * 14,
+      color: kind === 'confetti' ? (Math.random() < 0.5 ? RED : GOLD) : GOLD,
+      size: kind === 'coin' ? 14 + Math.random() * 8 : 8 + Math.random() * 8,
+    });
+  }
+}
+
+function pop(str, x, y, color, size) {
+  fx.pops.push({ str: str, x: x, y: y, color: color, size: size || 40, life: 0, max: 1.1 });
+}
+
+export function spawnFx(ev, view) {
+  const envX = view.cx;
+  const envY = view.handsY;
+  if (ev.kind === 'perfect') {
+    burst(envX, envY, 16, 'coin');
+    pop('推得漂亮', envX, envY - 120, BRIGHT_GOLD, 46);
+    fx.shake = 0.18;
+    fx.flash = 0.12;
+    fx.flashColor = 'rgba(255,224,138,';
+  } else if (ev.kind === 'push') {
+    burst(envX, envY, 6, 'confetti');
+    fx.shake = 0.1;
+  } else if (ev.kind === 'whiff') {
+    pop('推空', envX + 90, envY - 40, '#E8E0D0', 36);
+  } else if (ev.kind === 'raise') {
+    burst(envX, envY, 14, 'coin');
+    burst(envX, envY, 12, 'confetti');
+    pop('¥' + ev.yuan, envX, envY - 150, BRIGHT_GOLD, 60);
+    fx.shake = 0.22;
+    fx.zoom = 0.35;
+  } else if (ev.kind === 'pocket') {
+    const p = view.pocket;
+    fx.envFly = { t: 0, from: { x: envX, y: envY }, to: { x: p.x + p.w * 0.5, y: p.y + p.h * 0.35 } };
+    fx.pocketGlow = 0.9;
+    setTimeout(function () {
+      burst(p.x + p.w * 0.5, p.y + p.h * 0.35, 14, 'coin');
+      pop('+' + ev.yuan + ' 元', p.x + p.w * 0.6, p.y - 10, BRIGHT_GOLD, 50);
+    }, 260);
+  } else if (ev.kind === 'glare') {
+    fx.glare = 0.6;
+    fx.flash = 0.25;
+    fx.flashColor = 'rgba(70,100,170,';
+  } else if (ev.kind === 'grab') {
+    fx.shake = 0.25;
+    pop('最后一拽', envX, envY - 140, '#FFB4A0', 46);
+  }
+  if (ev.kind === 'manners' && ev.delta) {
+    pop((ev.delta > 0 ? '+' : '') + ev.delta + ' 礼数', view.box.right - 80, view.box.top + 130,
+      ev.delta > 0 ? '#9BE07A' : '#FF8A7A', 30);
+  }
+}
+
+export function tickFx(dt) {
+  for (let i = fx.parts.length - 1; i >= 0; i--) {
+    const p = fx.parts[i];
+    p.life += dt;
+    p.vy += 1100 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.rot += p.vr * dt;
+    if (p.life > p.max) fx.parts.splice(i, 1);
+  }
+  for (let i = fx.pops.length - 1; i >= 0; i--) {
+    fx.pops[i].life += dt;
+    if (fx.pops[i].life > fx.pops[i].max) fx.pops.splice(i, 1);
+  }
+  fx.shake = Math.max(0, fx.shake - dt);
+  fx.flash = Math.max(0, fx.flash - dt);
+  fx.zoom = Math.max(0, fx.zoom - dt);
+  fx.pocketGlow = Math.max(0, fx.pocketGlow - dt);
+  fx.glare = Math.max(0, fx.glare - dt);
+  if (fx.envFly) {
+    fx.envFly.t += dt;
+    if (fx.envFly.t > 0.4) fx.envFly = null;
+  }
+}
+
+function drawParticles(ctx, font) {
+  fx.parts.forEach(function (p) {
+    const a = 1 - p.life / p.max;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    if (p.kind === 'coin') {
+      ctx.fillStyle = '#B8862B';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.size, p.size * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.ellipse(0, -1, p.size * 0.78, p.size * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+    }
+    ctx.restore();
+  });
+  fx.pops.forEach(function (p) {
+    const t = p.life / p.max;
+    const s = t < 0.15 ? 0.6 + t / 0.15 * 0.6 : 1.2 - Math.min(0.2, (t - 0.15));
+    ctx.save();
+    ctx.globalAlpha = t > 0.7 ? (1 - t) / 0.3 : 1;
+    text(ctx, p.str, p.x, p.y - t * 70, p.size * s, p.color, font, { stroke: INK, strokeWidth: 8 });
+    ctx.restore();
+  });
+}
+
+// ---------------- 红包 ----------------
+function drawEnvelope(ctx, x, y, scale, layers, font, rot) {
+  const w = 120 * scale;
+  const h = 160 * scale;
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot) ctx.rotate(rot);
+  for (let i = layers - 1; i >= 0; i--) {
+    const ox = i * 10 * scale;
+    const oy = -i * 12 * scale;
+    ctx.fillStyle = INK;
+    rr(ctx, -w / 2 + ox - 4, -h / 2 + oy - 4, w + 8, h + 8, 14 * scale);
+    ctx.fill();
+    ctx.fillStyle = i === 0 ? RED : DEEP_RED;
+    rr(ctx, -w / 2 + ox, -h / 2 + oy, w, h, 12 * scale);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 + ox, -h / 2 + oy + h * 0.28);
+    ctx.quadraticCurveTo(ox, -h / 2 + oy + h * 0.46, w / 2 + ox, -h / 2 + oy + h * 0.28);
+    ctx.lineTo(w / 2 + ox, -h / 2 + oy + h * 0.2);
+    ctx.quadraticCurveTo(ox, -h / 2 + oy + h * 0.38, -w / 2 + ox, -h / 2 + oy + h * 0.2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = GOLD;
+  ctx.beginPath();
+  ctx.arc(0, -h * 0.08, 30 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 3 * scale;
+  ctx.strokeStyle = '#B8862B';
+  ctx.stroke();
+  text(ctx, '福', 0, -h * 0.08 + 2 * scale, 38 * scale, DEEP_RED, font);
+  ctx.restore();
+}
+
+function drawAmountTag(ctx, x, y, yuan, font, scale) {
+  const str = '¥' + yuan;
+  ctx.font = (36 * scale) + 'px ' + font;
+  const w = ctx.measureText(str).width + 30 * scale;
+  ctx.fillStyle = INK;
+  rr(ctx, x - w / 2 - 3, y - 25 * scale - 3, w + 6, 50 * scale + 6, 14 * scale);
+  ctx.fill();
+  ctx.fillStyle = GOLD;
+  rr(ctx, x - w / 2, y - 25 * scale, w, 50 * scale, 12 * scale);
+  ctx.fill();
+  text(ctx, str, x, y + 2 * scale, 36 * scale, DEEP_RED, font);
+}
+
+// ---------------- 气泡 ----------------
+function bubble(ctx, str, x, y, maxW, font, opts) {
+  opts = opts || {};
+  const size = opts.size || 30;
+  ctx.font = size + 'px ' + font;
+  const lines = wrap(ctx, str, maxW - 36);
+  const w = Math.min(maxW, Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; })) + 36);
+  const h = lines.length * (size + 8) + 22;
+  let left = x - w / 2;
+  if (opts.minX !== undefined) left = Math.max(opts.minX, left);
+  if (opts.maxX !== undefined) left = Math.min(opts.maxX - w, left);
+  const top = y - h;
+  ctx.fillStyle = INK;
+  rr(ctx, left - 3, top - 3, w + 6, h + 6, 22);
+  ctx.fill();
+  ctx.fillStyle = opts.fill || CREAM;
+  rr(ctx, left, top, w, h, 20);
+  ctx.fill();
+  const tx = Math.max(left + 24, Math.min(left + w - 24, opts.tailX !== undefined ? opts.tailX : x));
+  ctx.beginPath();
+  ctx.moveTo(tx - 12, top + h - 1);
+  ctx.lineTo(tx, top + h + 18);
+  ctx.lineTo(tx + 12, top + h - 1);
+  ctx.closePath();
+  ctx.fill();
+  lines.forEach(function (l, i) {
+    text(ctx, l, left + w / 2, top + 11 + (size + 8) * i + size / 2 + 2, size, opts.color || INK, font);
+  });
+}
+
+// ---------------- 亲戚姿态 ----------------
+function relPose(g) {
+  const t = g.modeT;
+  const ph = g.phase;
+  const q = g.pdur > 0 ? Math.min(1, g.pt / g.pdur) : 0;
+  const pose = { dx: 0, dy: Math.sin(t * 3.2) * 4, s: 1, sy: 1, flip: false, alpha: 1, rot: 0, env: { dx: 0, dy: 0, s: 1, rot: 0, alpha: 1, show: true } };
+  switch (ph) {
+    case 'enter':
+      pose.s = 0.72 + 0.28 * ease(q);
+      pose.dy = -120 * (1 - ease(q));
+      pose.dx = 60 * (1 - ease(q));
+      pose.alpha = Math.min(1, q * 2);
+      break;
+    case 'windup':
+      pose.sy = 1 - 0.035 * ease(q);
+      pose.dy += 12 * ease(q);
+      pose.rot = -0.025 * ease(q);
+      pose.env.dy = -26 * ease(q);
+      pose.env.s = 1 - 0.12 * ease(q);
+      pose.env.rot = -0.12 * ease(q);
+      break;
+    case 'thrust':
+      pose.s = 1.04;
+      pose.dy += 8;
+      pose.env.dy = 150 * q;
+      pose.env.dx = -50 * q;
+      pose.env.s = 1.05 + 0.55 * q;
+      break;
+    case 'fake':
+      pose.s = 1 + 0.02 * Math.sin(q * Math.PI);
+      pose.env.dy = 50 * Math.sin(q * Math.PI);
+      pose.env.s = 1 + 0.15 * Math.sin(q * Math.PI);
+      break;
+    case 'pushed':
+      pose.dy -= 18 * (1 - q);
+      pose.dx = Math.sin(q * 30) * 8 * (1 - q);
+      pose.s = 1 - 0.04 * (1 - q);
+      pose.env.dy = -40 * (1 - ease(q));
+      pose.env.rot = Math.sin(q * 20) * 0.2 * (1 - q);
+      break;
+    case 'raise':
+      pose.s = 1 + 0.05 * Math.sin(q * Math.PI);
+      pose.env.s = q < 0.25 ? 1 + q * 1.6 : 1.4 - (q - 0.25) * 0.53;
+      break;
+    case 'giveup':
+      pose.dy += 22 * ease(q);
+      pose.sy = 1 - 0.03 * ease(q);
+      pose.rot = 0.03 * ease(q);
+      pose.env.dy = -30 * ease(q);
+      pose.env.s = 1 - 0.18 * ease(q);
+      break;
+    case 'leave':
+      pose.flip = true;
+      pose.dx = 90 * ease(q);
+      pose.dy = -150 * ease(q);
+      pose.s = 1 - 0.35 * ease(q);
+      pose.alpha = 1 - 0.5 * q;
+      pose.env.dy = -60;
+      pose.env.s = 0.55;
+      pose.env.alpha = 0.8;
+      break;
+    case 'gone':
+      pose.flip = true;
+      pose.dx = 90;
+      pose.dy = -150;
+      pose.s = 0.65;
+      pose.alpha = 0.5 * (1 - q);
+      pose.env.show = false;
+      break;
+    case 'doze':
+      pose.rot = Math.sin(t * 2) * 0.04;
+      pose.dy += 10;
+      break;
+    case 'cupEar':
+      pose.rot = 0.06;
+      break;
+    case 'phone':
+      pose.rot = -0.04;
+      pose.env.dy = 30;
+      pose.env.s = 0.85;
+      break;
+    case 'sneak':
+      pose.s = 1 + 0.1 * ease(q);
+      pose.dy += 20 * ease(q);
+      pose.env.dy = 260 * ease(q);
+      pose.env.dx = -140 * ease(q);
+      pose.env.s = 1 - 0.4 * ease(q);
+      break;
+    case 'settle':
+      pose.dy = -Math.abs(Math.sin(q * Math.PI * 2)) * 18;
+      pose.env.show = false;
+      break;
+  }
+  return pose;
+}
+
+function drawRelative(ctx, g, view) {
+  const img = image('rel-' + g.rel.key);
+  const pose = relPose(g);
+  const h = view.relH * pose.s;
+  const cx = view.cx + pose.dx;
+  const top = view.relTop + pose.dy + (view.relH - h) * 0.5;
+  ctx.save();
+  ctx.translate(cx, top + h);
+  ctx.rotate(pose.rot);
+  ctx.scale(1, pose.sy);
+  ctx.translate(-cx, -(top + h));
+  if (img) drawImageFit(ctx, img, cx, top, h, pose.flip, pose.alpha);
+  ctx.restore();
+  return { pose: pose, cx: cx, top: top, h: h };
+}
+
+function envelopeLayers(g) {
+  return Math.min(4, 1 + Math.max(0, g.idx - g.f.start));
+}
+
+function drawPlayEnvelope(ctx, g, view, rel, font, drag) {
+  const e = rel.pose.env;
+  if (!e.show || fx.envFly) return;
+  const anchorY = rel.top + g.rel.anchor * rel.h;
+  let x = rel.cx + e.dx;
+  let y = anchorY + e.dy;
+  let s = e.s * (rel.h / view.relH);
+  if (drag) {
+    x = drag.x;
+    y = drag.y;
+    s = 1.1;
+  }
+  ctx.save();
+  ctx.globalAlpha = e.alpha;
+  if (g.phase === 'thrust' && !drag) drawApproachRing(ctx, g, x, y, s);
+  drawEnvelope(ctx, x, y, s, envelopeLayers(g), font, e.rot);
+  if (g.phase !== 'leave') {
+    drawAmountTag(ctx, x, y + 92 * s, LADDER[g.idx], font, Math.max(0.8, Math.min(1.25, s)) * (g.phase === 'raise' ? 1 + 0.25 * Math.max(0, 1 - g.pt / 0.3) : 1));
+  }
+  ctx.restore();
+}
+
+// 金圈从外往里收，收到红包大小的那一刻就是漂亮推的正中
+function drawApproachRing(ctx, g, x, y, s) {
+  const center = g.pdur / 2;
+  const base = 104 * s;
+  const k = (g.pt - center) / center;
+  const r = base * (1 - k * (k < 0 ? 1.4 : 0.35));
+  const perfect = Math.abs(g.pt - center) <= g.f.perfect / 2;
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = BRIGHT_GOLD;
+  ctx.beginPath();
+  ctx.arc(x, y, base, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = perfect ? 14 : 7;
+  ctx.strokeStyle = perfect ? BRIGHT_GOLD : GOLD;
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(20, r), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHearts(ctx, g, view, rel, font) {
+  if (g.phase === 'leave' || g.phase === 'gone' || g.phase === 'settle') return;
+  const y = Math.max(view.box.top + 112, rel.top - 30);
+  if (!isFinite(g.maxHearts)) {
+    text(ctx, '长辈的红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
+    return;
+  }
+  const s = 34;
+  const gap = 42;
+  const x0 = view.cx - (g.maxHearts - 1) * gap / 2;
+  for (let i = 0; i < g.maxHearts; i++) {
+    const alive = i < g.hearts;
+    const wob = alive && g.hearts === 1 ? Math.sin(g.modeT * 14) * 2 : 0;
+    heart(ctx, x0 + i * gap + wob, y, s);
+    ctx.fillStyle = alive ? '#E8323C' : 'rgba(60,40,30,0.55)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+}
+
+// ---------------- 妈妈 ----------------
+function drawMom(ctx, g, view, final) {
+  const m = g.mom;
+  let name = 'mom-watch';
+  let rot = 0;
+  if (final) name = final.keepRate >= 1 ? 'mom-like' : 'mom-collect';
+  else if (g.mode === 'select') name = 'mom-collect';
+  else if (m.phase === 'chat') name = 'mom-chat';
+  else if (m.phase === 'turnAway') rot = 0.05 * (m.t / 0.4);
+  else if (m.phase === 'turnBack') { name = 'mom-chat'; rot = -0.05 * (1 - m.t / 0.4); }
+  const img = image(name);
+  if (!img) return;
+  const glare = fx.glare > 0 ? 1 + 0.12 * Math.sin(fx.glare / 0.6 * Math.PI) : 1;
+  const h = view.momH * glare;
+  ctx.save();
+  ctx.translate(view.momX, view.momTop + h);
+  ctx.rotate(rot);
+  ctx.translate(-view.momX, -(view.momTop + h));
+  drawImageFit(ctx, img, view.momX, view.momTop - (h - view.momH), h, false);
+  ctx.restore();
+}
+
+function drawMomEye(ctx, x, y, open, font) {
+  ctx.fillStyle = 'rgba(58,31,20,0.75)';
+  rr(ctx, x - 62, y - 26, 124, 52, 26);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(x - 30, y);
+  if (open) {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 20, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-18, -2);
+    ctx.quadraticCurveTo(0, 10, 18, -2);
+    ctx.stroke();
+  }
+  ctx.restore();
+  text(ctx, open ? '在看' : '没看', x + 20, y + 1, 26, open ? '#FFB4A0' : '#9BE07A', font);
+}
+
+// ---------------- 你的手和兜 ----------------
+// 第一人称的袖子和外套要一直延伸到屏幕边：贴图贴着可见区边缘放，
+// 动画把它拉离边缘时，用最外一条像素拉伸补上（只补袖子那一截）
+function drawForeground(ctx, img, x, y, w, h, view, side, from) {
+  ctx.drawImage(img, x, y, w, h);
+  const strip = 3;
+  const bottom = view.visBottom;
+  if (bottom > y + h) {
+    // 拉伸最下 15% 而不是最后一行，布纹只是被拉长，不会变成竖条
+    const tail = img.height * 0.15;
+    ctx.drawImage(img, 0, img.height - tail, img.width, tail, x, y + h * 0.85, w, bottom - (y + h * 0.85));
+  }
+  const sy = img.height * from;
+  if (side === 'left' && view.visLeft < x) {
+    ctx.drawImage(img, 0, sy, strip, img.height - sy, view.visLeft, y + h * from, x - view.visLeft + 1, h * (1 - from));
+  } else if (side === 'right' && view.visRight > x + w) {
+    ctx.drawImage(img, img.width - strip, sy, strip, img.height - sy, x + w - 1, y + h * from, view.visRight - (x + w) + 1, h * (1 - from));
+  }
+}
+
+function drawPocket(ctx, g, view, held) {
+  const open = held || fx.pocketGlow > 0 || (g.mode === 'play' && (g.phase === 'settle'));
+  const img = image(open ? 'pocket-open' : 'pocket-closed');
+  const p = view.pocket;
+  const h = 760;
+  // 兜口在原图约 (0.46, 0.65)；贴图左边贴着屏幕左边
+  if (img) {
+    const w = img.width / img.height * h;
+    drawForeground(ctx, img, view.visLeft, p.y + p.h * 0.45 - h * 0.65, w, h, view, 'left', 0.55);
+  }
+  if (g.mode === 'play' && g.phase === 'giveup') {
+    const k = 0.5 + 0.5 * Math.sin(g.modeT * 12);
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.35 * k;
+    ctx.strokeStyle = BRIGHT_GOLD;
+    ctx.lineWidth = 8;
+    rr(ctx, p.x + 6, p.y + 6, p.w - 12, p.h - 12, 26);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawHand(ctx, g, view, pushT) {
+  const img = image('hand-push');
+  if (!img) return;
+  const h = 640;
+  const w = img.width / img.height * h;
+  // 手掌在原图约 (0.4, 0.41)；静止时贴图右边贴着屏幕右边
+  const restX = view.visRight - w * 0.6;
+  const k = pushT > 0 ? Math.sin(Math.min(1, pushT / 0.22) * Math.PI) : 0;
+  const tx = restX + (view.cx + 30 - restX) * k;
+  const ty = view.hand.y + (view.handsY - 10 - view.hand.y) * k;
+  const s = 1 + 0.12 * k;
+  const wiggle = g.phase === 'thrust' && g.firstGame && !g.taught.twice ? Math.sin(g.modeT * 30) * 6 : 0;
+  drawForeground(ctx, img, tx - w * 0.4 * s + wiggle, ty - h * 0.41 * s, w * s, h * s, view, 'right', 0.6);
+}
+
+// ---------------- HUD ----------------
+function drawHud(ctx, g, view, font, display) {
+  const b = view.box;
+  const y = b.top + 40;
+  for (let i = 0; i < 3; i++) {
+    const done = i < g.results.length;
+    const cur = i === g.round;
+    const x = b.left + 30 + i * 40;
+    ctx.fillStyle = INK;
+    rr(ctx, x - 16, y - 21, 32, 42, 6);
+    ctx.fill();
+    ctx.fillStyle = done ? (g.results[i].yuan > 0 ? RED : '#6B5B50') : cur ? '#E0565F' : '#A89888';
+    rr(ctx, x - 13, y - 18, 26, 36, 5);
+    ctx.fill();
+    if (done && g.results[i].yuan > 0) {
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.arc(x, y - 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (g.mode === 'play') {
+    const tt = g.time;
+    text(ctx, tt.toFixed(1) + '″', view.cx, y + 2, 44, tt >= 10 ? '#FF6B5B' : CREAM, display, { stroke: INK, strokeWidth: 8 });
+    drawMomEye(ctx, b.right - 66, y, g.mom.phase === 'watch' || g.mom.phase === 'turnAway', font);
+    const by = y + 56;
+    const bw = Math.min(220, view.bw * 0.5);
+    const bx = view.cx - bw / 2 + 20;
+    text(ctx, '礼数', bx - 14, by, 24, CREAM, font, { align: 'right', stroke: INK, strokeWidth: 5 });
+    ctx.fillStyle = INK;
+    rr(ctx, bx - 3, by - 13, bw + 6, 26, 13);
+    ctx.fill();
+    ctx.fillStyle = g.manners >= 70 ? '#7BC86C' : g.manners >= 40 ? GOLD : '#E0565F';
+    rr(ctx, bx, by - 10, Math.max(20, bw * g.manners / 100), 20, 10);
+    ctx.fill();
+    text(ctx, String(g.manners), bx + bw + 12, by + 1, 24, CREAM, font, { align: 'left', stroke: INK, strokeWidth: 5 });
+  }
+}
+
+// ---------------- 选人 ----------------
+function drawPlaque(ctx, rel, cx, y, font, display) {
+  const f = FACTIONS[rel.faction];
+  const w = 132;
+  const h = 100;
+  ctx.fillStyle = INK;
+  rr(ctx, cx - w / 2 - 4, y - 4, w + 8, h + 8, 16);
+  ctx.fill();
+  ctx.fillStyle = '#9A5B2E';
+  rr(ctx, cx - w / 2, y, w, h, 13);
+  ctx.fill();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 3;
+  rr(ctx, cx - w / 2 + 6, y + 6, w - 12, h - 12, 9);
+  ctx.stroke();
+  text(ctx, rel.name, cx, y + 32, 36, CREAM, display);
+  const thick = f.start >= 3 ? 3 : f.start >= 2 ? 2 : 1;
+  for (let i = 0; i < thick; i++) {
+    ctx.fillStyle = INK;
+    ctx.fillRect(cx - 52 + i * 9 - 2, y + 58 - i * 3 - 2, 20, 26);
+    ctx.fillStyle = RED;
+    ctx.fillRect(cx - 52 + i * 9, y + 58 - i * 3, 16, 22);
+  }
+  if (isFinite(f.hearts)) {
+    heart(ctx, cx + 18, y + 60, 22);
+    ctx.fillStyle = '#E8323C';
+    ctx.fill();
+    text(ctx, '×' + f.hearts, cx + 44, y + 72, 24, CREAM, font);
+  } else {
+    text(ctx, '推不掉', cx + 26, y + 72, 22, BRIGHT_GOLD, font);
+  }
+}
+
+function drawSelect(ctx, g, view, font, display) {
+  const slots = candidateSlots(view, g.candidates.length);
+  const t = g.modeT;
+  const title = g.round === 2 ? '长辈来了' : '挑一位去拜年';
+  text(ctx, '第 ' + (g.round + 1) + ' 轮', view.cx, view.box.top + 96, 30, CREAM, font, { stroke: INK, strokeWidth: 6 });
+  text(ctx, title, view.cx, view.box.top + 150, 56, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 10 });
+  const order = slots.map(function (s, i) { return i; });
+  if (order.length === 3) order.sort(function (a, b) { return (a === 1 ? 0 : 1) - (b === 1 ? 0 : 1); });
+  order.forEach(function (i) {
+    const s = slots[i];
+    const rel = REL_BY_KEY[g.candidates[i]];
+    const img = image('rel-' + rel.key);
+    const enter = ease(Math.min(1, (t - i * 0.08) / 0.5));
+    const h = Math.min(520, view.bh * 0.5) * (order.length === 3 && i === 1 ? 0.94 : 1) * (g.round === 2 ? 1.12 : 1);
+    const bob = Math.sin(t * 3 + i * 1.7) * 6;
+    const top = s.y + s.h - 112 - h + bob + (1 - enter) * 60;
+    ctx.save();
+    ctx.globalAlpha = enter;
+    if (img) drawImageFit(ctx, img, s.cx, top, h, false);
+    drawEnvelope(ctx, s.cx, top + h * rel.anchor, 0.55 + 0.08 * Math.max(0, FACTIONS[rel.faction].start - 1), 1, font, Math.sin(t * 4 + i) * 0.08);
+    drawPlaque(ctx, rel, s.cx, s.y + s.h - 104, font, display);
+    ctx.restore();
+  });
+}
+
+// 选人时妈妈在你身后左下角，伸手把你往前推
+function drawSelectMom(ctx, g, view, font) {
+  const img = image('mom-collect');
+  if (!img) return;
+  const h = 560;
+  const rise = ease(Math.min(1, g.modeT / 0.5));
+  const top = view.box.bottom + 40 - rise * 60;
+  const cx = view.box.left + 20;
+  drawImageFit(ctx, img, cx, top, h, true);
+  if (g.momBubble) {
+    bubble(ctx, g.momBubble.text, cx + 140, top + 4, 260, font, { size: 30, minX: view.box.left, tailX: cx + 70 });
+  }
+}
+
+// ---------------- 轮间横幅和结算 ----------------
+function drawBanner(ctx, g, view, font, display) {
+  const r = g.results[g.results.length - 1];
+  if (!r) return;
+  const t = Math.min(1, g.modeT / 0.25);
+  const y = view.box.top + view.bh * 0.44;
+  const h = 200;
+  ctx.save();
+  ctx.globalAlpha = t;
+  ctx.fillStyle = INK;
+  ctx.fillRect(-400, y - h / 2 - 5, view.box.right + 800, h + 10);
+  ctx.fillStyle = r.yuan > 0 ? RED : '#5B4A40';
+  ctx.fillRect(-400, y - h / 2, view.box.right + 800, h);
+  text(ctx, r.label, view.cx, y - 54, 52, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 8 });
+  const line = r.yuan > 0
+    ? '本轮用时 ' + r.time.toFixed(1) + ' 秒，收到 ' + r.yuan + ' 元红包'
+    : '本轮用时 ' + r.time.toFixed(1) + ' 秒，红包被收回去了';
+  ctx.font = '27px ' + font;
+  const lines = wrap(ctx, line, view.bw + 40);
+  lines.forEach(function (l, i) { text(ctx, l, view.cx, y + 12 + i * 40, 27, CREAM, font); });
+  text(ctx, '礼数 ' + r.manners + ' · 得分 ' + r.score, view.cx, y + 12 + lines.length * 40 + 6, 26, GOLD, font);
+  ctx.restore();
+}
+
+function drawResult(ctx, g, view, app, font, display) {
+  const f = g.final;
+  if (!f) return;
+  const b = view.box;
+  const t = g.modeT;
+  ctx.fillStyle = 'rgba(40,16,10,0.55)';
+  ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
+
+  const cardTop = b.top + 8;
+  const cardH = 372;
+  const k = backOut(Math.min(1, t / 0.45));
+  ctx.save();
+  ctx.translate(view.cx, cardTop + cardH / 2);
+  ctx.scale(k, k);
+  ctx.translate(-view.cx, -(cardTop + cardH / 2));
+  ctx.fillStyle = INK;
+  rr(ctx, b.left - 4, cardTop - 4, view.bw + 8, cardH + 8, 24);
+  ctx.fill();
+  ctx.fillStyle = CREAM;
+  rr(ctx, b.left, cardTop, view.bw, cardH, 20);
+  ctx.fill();
+  const stampS = t < 0.5 ? 1 : 1 + 0.6 * Math.max(0, 1 - (t - 0.5) / 0.2);
+  ctx.save();
+  ctx.translate(view.cx, cardTop + 54);
+  ctx.rotate(-0.05);
+  ctx.scale(stampS, stampS);
+  ctx.strokeStyle = RED;
+  ctx.lineWidth = 5;
+  ctx.font = '48px ' + display;
+  const sw = ctx.measureText(f.tier.title).width + 40;
+  rr(ctx, -sw / 2, -36, sw, 72, 12);
+  ctx.stroke();
+  text(ctx, f.tier.title, 0, 2, 48, RED, display);
+  ctx.restore();
+  text(ctx, '三轮共收到 ' + f.received + ' 元红包', view.cx, cardTop + 118, 30, INK, font, { weight: 'bold' });
+  g.results.forEach(function (r, i) {
+    const y = cardTop + 166 + i * 42;
+    const rel = REL_BY_KEY[r.rel];
+    text(ctx, rel.name, b.left + 20, y, 28, INK, display, { align: 'left' });
+    text(ctx, r.yuan > 0 ? r.yuan + ' 元' : '没收到', b.left + 100, y, 26, r.yuan > 0 ? RED : '#8A7A70', font, { align: 'left', weight: 'bold' });
+    text(ctx, r.time.toFixed(1) + ' 秒 · ' + r.label, b.right - 16, y, 22, '#6B5040', font, { align: 'right' });
+  });
+  text(ctx, '得分 ' + f.score + '   最高 ' + app.store.best, view.cx, cardTop + 308, 26, INK, font);
+  text(ctx, '平均礼数 ' + f.manners + '   已拜年 ' + app.store.met + '/12', view.cx, cardTop + 344, 22, '#6B5040', font);
+  ctx.restore();
+
+  // 第二拍：妈妈来收红包
+  const m = Math.max(0, Math.min(1, (t - 1.3) / 0.5));
+  if (m <= 0) return;
+  const bandTop = cardTop + cardH + 14;
+  const bandH = view.again.y - 14 - bandTop;
+  const img = image(f.keepRate >= 1 ? 'mom-like' : 'mom-collect');
+  ctx.save();
+  ctx.globalAlpha = m;
+  if (img) drawImageFit(ctx, img, b.left + 56 - (1 - ease(m)) * 120, bandTop, Math.min(360, bandH + 30), false);
+  const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
+  bubble(ctx, line, b.left + 280, bandTop + 58, view.bw - 120, font, { size: 28, minX: b.left + 120, maxX: b.right, tailX: b.left + 132 });
+  const nx = b.left + 140;
+  const rows = [['收到', f.received + ' 元', CREAM, 34], ['上交', f.handed + ' 元', '#FFB4A0', 34], ['到手', f.kept + ' 元', BRIGHT_GOLD, 50]];
+  rows.forEach(function (row, i) {
+    const y = bandTop + 104 + i * 54 + (i === 2 ? 8 : 0);
+    const show = Math.max(0, Math.min(1, (t - 1.6 - i * 0.35) / 0.25));
+    if (show <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = m * show;
+    text(ctx, row[0], nx, y, 28, CREAM, font, { align: 'left', stroke: INK, strokeWidth: 6 });
+    text(ctx, row[1], nx + 76, y, row[3], row[2], display, { align: 'left', stroke: INK, strokeWidth: 8 });
+    ctx.restore();
+  });
+  ctx.restore();
+
+  if (t > 2.4) {
+    const r = view.again;
+    ctx.fillStyle = INK;
+    rr(ctx, r.x - 4, r.y - 4, r.w + 8, r.h + 8, 26);
+    ctx.fill();
+    ctx.fillStyle = RED;
+    rr(ctx, r.x, r.y, r.w, r.h, 22);
+    ctx.fill();
+    text(ctx, '再去拜年', r.x + r.w / 2, r.y + r.h / 2 + 2, 40, BRIGHT_GOLD, display);
+  }
+}
+
+function drawEntryButton(ctx, view, display) {
+  const r = view.entry;
+  if (!r) return;
+  ctx.fillStyle = INK;
+  rr(ctx, r.x - 4, r.y - 4, r.w + 8, r.h + 8, 22);
+  ctx.fill();
+  ctx.fillStyle = RED;
+  rr(ctx, r.x, r.y, r.w, r.h, 18);
+  ctx.fill();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 3;
+  rr(ctx, r.x + 6, r.y + 6, r.w - 12, r.h - 12, 13);
+  ctx.stroke();
+  text(ctx, '双手上阵', r.x + r.w / 2, r.y + r.h / 2 + 2, 34, BRIGHT_GOLD, display);
+}
+
+// ---------------- 总入口 ----------------
+export function drawScene(ctx, app, game, ui) {
+  const g = game.state;
+  const box = app.box;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#5A2A1A';
+  ctx.fillRect(0, 0, app.canvas.width, app.canvas.height);
+  app.applyDesignTransform(ctx);
+  if (!box) return;
+  const view = layout(box, ui.detail, g.rel);
+  view.visBottom = app.H + app.bleed.bottom;
+  view.visLeft = -app.bleed.left;
+  view.visRight = app.W + app.bleed.right;
+  const font = app.font;
+  const display = app.display;
+
+  const shake = fx.shake > 0 ? fx.shake * 40 : 0;
+  ctx.save();
+  if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  if (fx.zoom > 0) {
+    const z = 1 + 0.04 * Math.sin(fx.zoom / 0.35 * Math.PI);
+    ctx.translate(view.cx, view.handsY);
+    ctx.scale(z, z);
+    ctx.translate(-view.cx, -view.handsY);
+  }
+  const elderRound = g.round === 2 && (g.mode === 'play' || g.mode === 'banner' || g.mode === 'result');
+  drawBackground(ctx, app, elderRound ? 'bg-livingroom' : 'bg-hallway');
+
+  if (g.mode === 'select') {
+    drawSelect(ctx, g, view, font, display);
+    drawSelectMom(ctx, g, view, font);
+  } else if (g.mode === 'play' || g.mode === 'banner') {
+    drawMom(ctx, g, view, null);
+    const rel = drawRelative(ctx, g, view);
+    if (g.mode === 'play') {
+      drawHearts(ctx, g, view, rel, font);
+      drawPocket(ctx, g, view, g.pocketHeld);
+      drawPlayEnvelope(ctx, g, view, rel, font, ui.drag);
+      drawHand(ctx, g, view, ui.pushT);
+      drawFlyingEnvelope(ctx, g, font);
+      drawStateMarks(ctx, g, view, rel, display);
+      if (g.bubble) {
+        bubble(ctx, g.bubble.text, view.cx + 40, Math.max(box.top + 190, rel.top - 30), view.bw * 0.78, font,
+          { size: 30, minX: box.left, maxX: box.right, tailX: view.cx + 10, fill: g.bubble.perfect ? BRIGHT_GOLD : CREAM });
+      }
+      if (g.momBubble) {
+        bubble(ctx, g.momBubble.text, view.momX + 30, view.momTop + 30, view.bw * 0.7, font,
+          { size: 28, minX: box.left, maxX: box.right, tailX: view.momX, fill: '#FFD9D0' });
+      }
+    } else {
+      drawPocket(ctx, g, view, false);
+      drawBanner(ctx, g, view, font, display);
+    }
+  } else if (g.mode === 'result') {
+    drawResult(ctx, g, view, app, font, display);
+  }
+
+  drawParticles(ctx, display);
+  ctx.restore();
+
+  if (g.mode !== 'result') drawHud(ctx, g, view, font, display);
+  if (g.hint && g.mode === 'play') {
+    const k = backOut(Math.min(1, g.hint.t / 0.25));
+    ctx.save();
+    ctx.translate(view.cx, view.handsY - 170);
+    ctx.scale(k, k);
+    text(ctx, g.hint.text, 0, 0, 64, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 12 });
+    ctx.restore();
+  }
+  if (fx.flash > 0) {
+    ctx.fillStyle = fx.flashColor + (fx.flash * 1.6).toFixed(3) + ')';
+    ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
+  }
+  if (g.resume > 0) {
+    ctx.fillStyle = 'rgba(30,12,8,0.45)';
+    ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
+    text(ctx, '接着收', view.cx, view.box.top + view.bh * 0.45, 64, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 12 });
+  }
+  if (!ui.detail) drawEntryButton(ctx, view, display);
+}
+
+function drawFlyingEnvelope(ctx, g, font) {
+  const f = fx.envFly;
+  if (!f) return;
+  const q = ease(f.t / 0.35);
+  const x = f.from.x + (f.to.x - f.from.x) * q;
+  const y = f.from.y + (f.to.y - f.from.y) * q - Math.sin(q * Math.PI) * 80;
+  drawEnvelope(ctx, x, y, 1.1 - 0.6 * q, envelopeLayers(g), font, q * 0.8);
+}
+
+function drawStateMarks(ctx, g, view, rel, display) {
+  const headY = rel.top + rel.h * 0.1;
+  if (g.phase === 'doze') {
+    for (let i = 0; i < 3; i++) {
+      const k = (g.modeT * 0.8 + i / 3) % 1;
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      text(ctx, 'Z', view.cx + 80 + k * 60, headY - k * 90, 34 + k * 20, CREAM, display, { stroke: INK, strokeWidth: 6 });
+      ctx.restore();
+    }
+  } else if (g.phase === 'giveup') {
+    const k = (g.pt * 1.5) % 1;
+    ctx.fillStyle = '#9AD0F0';
+    ctx.beginPath();
+    ctx.ellipse(view.cx + 70, headY + k * 40, 8, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (g.phase === 'windup' && !g.fakeNext) {
+    text(ctx, '！', view.cx + 90, headY - 30, 60, '#FF5A4A', display, { stroke: INK, strokeWidth: 8 });
+  }
+}
+

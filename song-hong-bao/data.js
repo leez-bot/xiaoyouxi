@@ -1,0 +1,100 @@
+// 亲戚池、流派参数和台词。数值依据制作人设计稿 v3 第 4.4～4.7 节。
+
+export const LADDER = [50, 100, 200, 500, 888, 1888];
+export const NORMAL_MAX = 4;
+export const ELDER_MAX = 5;
+
+export const ROUND_TIME = 15;
+export const HEART_DECAY = 5;
+export const START_MANNERS = 60;
+
+export const FACTIONS = {
+  keqi: {
+    name: '客气派', start: 1, hearts: 5, raise: [0.6, 0.3], step: 1,
+    window: 0.9, perfect: 0.36, giveup: 1.2, offer: [1.0, 1.8], windup: [0.45, 0.6],
+  },
+  laodao: {
+    name: '唠叨派', start: 1, hearts: 6, raise: [0.4, 0.2], step: 1,
+    window: 0.8, perfect: 0.32, giveup: 1.0, offer: [1.8, 2.6], windup: [0.4, 0.4], chatter: true,
+  },
+  haoshuang: {
+    name: '豪爽派', start: 2, hearts: 3, raise: [0.7, 0.4], step: 2,
+    window: 0.6, perfect: 0.24, giveup: 0.5, offer: [0.9, 1.5], windup: [0.4, 0.5],
+  },
+  yanji: {
+    name: '演技派', start: 1, hearts: 4, raise: [0.5, 0.25], step: 1,
+    window: 0.75, perfect: 0.3, giveup: 0.8, offer: [1.0, 1.7], windup: [0.45, 0.6], fakeThrust: 0.3, fakeRaise: 0.3,
+  },
+  taiji: {
+    name: '太极派', start: 3, hearts: Infinity, raise: [1, 0], step: 1,
+    window: 0.55, perfect: 0.22, giveup: 0, offer: [0.9, 1.5], windup: [0.4, 0.5], elder: true, sneak: true, double: 0.5,
+  },
+  hutu: {
+    name: '装糊涂派', start: 3, hearts: Infinity, raise: [0.7, 0.35], step: 1,
+    window: 0.6, perfect: 0.24, giveup: 0, offer: [1.0, 1.6], windup: [0.4, 0.55], elder: true, cupEar: 0.35, doze: true,
+  },
+};
+
+// side: father 父方 / mother 母方。anchor 是红包在立绘里的相对位置（手的位置）。
+export const RELATIVES = [
+  { key: 'dabo', name: '大伯', side: 'father', faction: 'haoshuang', anchor: 0.4 },
+  { key: 'bomu', name: '伯母', side: 'father', faction: 'laodao', anchor: 0.41 },
+  { key: 'gugu', name: '姑姑', side: 'father', faction: 'keqi', anchor: 0.4 },
+  { key: 'gufu', name: '姑父', side: 'father', faction: 'yanji', anchor: 0.4 },
+  { key: 'jiujiu', name: '舅舅', side: 'mother', faction: 'yanji', anchor: 0.38 },
+  { key: 'jiuma', name: '舅妈', side: 'mother', faction: 'laodao', anchor: 0.39 },
+  { key: 'dayi', name: '大姨', side: 'mother', faction: 'keqi', anchor: 0.4 },
+  { key: 'yifu', name: '姨父', side: 'mother', faction: 'haoshuang', anchor: 0.39 },
+  { key: 'nainai', name: '奶奶', side: 'father', faction: 'taiji', anchor: 0.42, elder: true },
+  { key: 'yeye', name: '爷爷', side: 'father', faction: 'hutu', anchor: 0.42, elder: true },
+  { key: 'waipo', name: '外婆', side: 'mother', faction: 'taiji', anchor: 0.42, elder: true },
+  { key: 'waigong', name: '外公', side: 'mother', faction: 'hutu', anchor: 0.42, elder: true },
+];
+
+export const REL_BY_KEY = Object.fromEntries(RELATIVES.map(function (r) { return [r.key, r]; }));
+
+export const LINES = {
+  offer: {
+    keqi: ['拿着拿着！', '跟我客气啥', '图个吉利嘛', '一点心意'],
+    laodao: ['对象找了没？', '工资多少啊？', '今年待几天？', '胖了点哈'],
+    haoshuang: ['拿着！别磨叽', '给你就拿着！', '大红包！'],
+    yanji: ['嘿嘿，拿着', '看好了啊', '这回真给了'],
+    taiji: ['乖，拿着', '奶奶的心意', '揣好揣好'],
+    hutu: ['拿着拿着', '又长高了', '好孩子'],
+  },
+  pushed: ['哎呀你这孩子', '跟我还推啥', '你拿着！', '别推别推'],
+  whiff: ['推什么推', '还没给呢', '比划啥呢'],
+  raise: ['嫌少啊？再加一个！', '再添点！', '那再加点！'],
+  fakeRaise: '再加一个……哎呀没带够',
+  giveup: ['那……那好吧', '真不要啊？', '行吧行吧'],
+  giveupHaoshuang: '不要拉倒！',
+  timeout: '开饭啦！',
+  decay: '这孩子怎么这么犟',
+  take: ['这才对嘛', '拿好了啊', '乖！'],
+  forced: '拿着吧你！',
+  sneak: '嘿嘿，塞好了',
+  misheard: '好好好，拿着',
+  doze: '呼……',
+  wake: '我刚给多少来着？再加点',
+  wakeEarly: '醒了醒了，拿着',
+  cupEar: '啊？说啥？',
+  phone: '喂？在呢在呢',
+  grab: '我开玩笑的！',
+  fake: '嘿嘿',
+};
+
+export const MOM_LINES = {
+  glare: '这孩子！',
+  noPush: '推都不推一下',
+  pocketOpen: '嘴上说不要，兜张得倒挺大',
+  grab: '哎哟丢死人了',
+  hurry: '快去拜年',
+};
+
+export const TIERS = [
+  { id: 'hidden', title: '这回妈不收了' },
+  { id: 'S', title: '懂事又会收' },
+  { id: 'A', title: '红包大户' },
+  { id: 'B', title: '收了两份' },
+  { id: 'C', title: '推过头了' },
+];

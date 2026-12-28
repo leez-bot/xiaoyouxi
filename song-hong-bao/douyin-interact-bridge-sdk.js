@@ -28,12 +28,26 @@
       localStorage.setItem('song-hong-bao-archive', text);
       return { ok: true };
     },
+    // 本地没有宿主详情页，直接切场景；按 Esc 回 Feed
+    enterDetail: function (options) {
+      scene = 'detail';
+      emit('scene');
+      if (options && options.success) options.success({});
+      if (options && options.complete) options.complete();
+    },
     vibrateShort: function () {},
     setPreferredFramesPerSecond: function () {},
   };
 
   document.addEventListener('visibilitychange', function () {
     emit(document.hidden ? 'hide' : 'show');
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && scene === 'detail') {
+      scene = 'feed';
+      emit('scene');
+    }
   });
 
   window.dy = dy;
