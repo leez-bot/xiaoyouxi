@@ -19,7 +19,7 @@ let entering = false;
 const touches = new Map();
 
 function relayout() {
-  return host && host.box ? layout(host.box, ui.detail, game.state.rel) : null;
+  return host && host.box ? layout(host.box, ui.detail, game.state.rel, game.state.mode) : null;
 }
 
 export function mountScene(app, detail) {
@@ -119,7 +119,7 @@ export function tapAt(p) {
   if (!view) return;
   retryBgm();
   const g = game.state;
-  if (!ui.detail && inRect(p, view.entry)) return enterDetail();
+  if (!ui.detail && g.mode !== 'result' && inRect(p, view.entry)) return enterDetail();
   if (g.mode === 'select') {
     const slots = candidateSlots(view, g.candidates.length);
     for (let i = 0; i < slots.length; i++) {

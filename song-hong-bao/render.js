@@ -13,7 +13,7 @@ const CREAM = '#FFF1D6';
 const INK = '#3A1F14';
 
 // ---------------- 布局 ----------------
-export function layout(box, detail, rel) {
+export function layout(box, detail, rel, mode) {
   const bw = box.right - box.left;
   const bh = box.bottom - box.top;
   const cx = (box.left + box.right) / 2;
@@ -26,8 +26,9 @@ export function layout(box, detail, rel) {
   const pushTop = relTop + relH * 0.04;
   const pushBottom = Math.min(handsY + 140, pocketTop - 8);
   const push = { x: Math.max(box.left, cx - 170), y: pushTop, w: Math.min(340, bw), h: pushBottom - pushTop };
-  const entry = detail ? null : { x: box.right - 190, y: box.bottom - 40 - MIN_HIT, w: 190, h: MIN_HIT };
-  const again = { x: cx - 140, y: (entry ? entry.y - 16 : box.bottom - 40) - MIN_HIT, w: 280, h: MIN_HIT };
+  // 结算只留「再去拜年」，Feed 的「进详情玩」让开，避免两个按钮叠在一起
+  const entry = detail || mode === 'result' ? null : { x: box.right - 190, y: box.bottom - 40 - MIN_HIT, w: 190, h: MIN_HIT };
+  const again = { x: cx - 140, y: box.bottom - 40 - MIN_HIT, w: 280, h: MIN_HIT };
   return {
     box: box, bw: bw, bh: bh, cx: cx, relH: relH, relTop: relTop, handsY: handsY,
     pocket: pocket, push: push, entry: entry, again: again, detail: detail,
@@ -189,7 +190,7 @@ export function spawnFx(ev, view) {
   const envY = view.handsY;
   if (ev.kind === 'perfect') {
     burst(envX, envY, 16, 'coin');
-    pop('推得漂亮', envX, envY - 120, BRIGHT_GOLD, 46);
+    pop('推得漂亮', envX + 148, envY - 28, BRIGHT_GOLD, 42);
     fx.shake = 0.18;
     fx.flash = 0.12;
     fx.flashColor = 'rgba(255,224,138,';
@@ -221,7 +222,7 @@ export function spawnFx(ev, view) {
     pop('最后一拽', envX, envY - 140, '#FFB4A0', 46);
   }
   if (ev.kind === 'manners' && ev.delta) {
-    pop((ev.delta > 0 ? '+' : '') + ev.delta + ' 礼数', view.box.right - 80, view.box.top + 130,
+    pop((ev.delta > 0 ? '+' : '') + ev.delta + ' 礼数', view.box.left + 92, view.box.top + 108,
       ev.delta > 0 ? '#9BE07A' : '#FF8A7A', 30);
   }
 }
@@ -251,7 +252,7 @@ export function tickFx(dt) {
   }
 }
 
-function drawParticles(ctx, font) {
+function drawParticles(ctx, font, hidePops) {
   fx.parts.forEach(function (p) {
     const a = 1 - p.life / p.max;
     ctx.save();
@@ -273,6 +274,7 @@ function drawParticles(ctx, font) {
     }
     ctx.restore();
   });
+  if (hidePops) return;
   fx.pops.forEach(function (p) {
     const t = p.life / p.max;
     const s = t < 0.15 ? 0.6 + t / 0.15 * 0.6 : 1.2 - Math.min(0.2, (t - 0.15));
@@ -333,13 +335,21 @@ function drawAmountTag(ctx, x, y, yuan, font, scale) {
 }
 
 // ---------------- 气泡 ----------------
+function measureBubble(ctx, str, maxW, size, font) {
+  ctx.font = size + 'px ' + font;
+  const lines = wrap(ctx, str, Math.max(24, maxW - 36));
+  const w = Math.min(maxW, Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; })) + 36);
+  const h = lines.length * (size + 8) + 22;
+  return { w: w, h: h, lines: lines, size: size };
+}
+
 function bubble(ctx, str, x, y, maxW, font, opts) {
   opts = opts || {};
   const size = opts.size || 30;
-  ctx.font = size + 'px ' + font;
-  const lines = wrap(ctx, str, maxW - 36);
-  const w = Math.min(maxW, Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; })) + 36);
-  const h = lines.length * (size + 8) + 22;
+  const measured = measureBubble(ctx, str, maxW, size, font);
+  const lines = measured.lines;
+  const w = measured.w;
+  const h = measured.h;
   let left = x - w / 2;
   if (opts.minX !== undefined) left = Math.max(opts.minX, left);
   if (opts.maxX !== undefined) left = Math.min(opts.maxX - w, left);
@@ -351,15 +361,107 @@ function bubble(ctx, str, x, y, maxW, font, opts) {
   rr(ctx, left, top, w, h, 20);
   ctx.fill();
   const tx = Math.max(left + 24, Math.min(left + w - 24, opts.tailX !== undefined ? opts.tailX : x));
+  const tail = opts.tail === undefined ? 18 : opts.tail;
   ctx.beginPath();
   ctx.moveTo(tx - 12, top + h - 1);
-  ctx.lineTo(tx, top + h + 18);
+  ctx.lineTo(tx, top + h + tail);
   ctx.lineTo(tx + 12, top + h - 1);
   ctx.closePath();
   ctx.fill();
   lines.forEach(function (l, i) {
     text(ctx, l, left + w / 2, top + 11 + (size + 8) * i + size / 2 + 2, size, opts.color || INK, font);
   });
+  return { left: left, top: top, w: w, h: h, bottom: top + h };
+}
+
+// 妈妈气泡、亲戚气泡和大字各占一块，并排不下就上下错开。
+function layoutPlayCopy(ctx, g, view, font, display) {
+  const b = view.box;
+  const speechTop = b.top + 114;
+  const gap = 10;
+  const tail = 8;
+  let momMax = Math.min(320, view.bw - 8);
+  let relMax = Math.min(280, view.bw * 0.72);
+  let mom = g.momBubble ? measureBubble(ctx, g.momBubble.text, momMax, 24, font) : null;
+  let rel = g.bubble ? measureBubble(ctx, g.bubble.text, relMax, 28, font) : null;
+  let stacked = false;
+  if (mom && rel) {
+    let size = 24;
+    momMax = Math.ceil(view.bw * 0.58);
+    relMax = view.bw - momMax - gap;
+    mom = measureBubble(ctx, g.momBubble.text, momMax, size, font);
+    rel = measureBubble(ctx, g.bubble.text, relMax, size, font);
+    while (size > 16 && (mom.lines.length > 1 || rel.lines.length > 1 || mom.w + rel.w + gap > view.bw)) {
+      size -= 1;
+      mom = measureBubble(ctx, g.momBubble.text, momMax, size, font);
+      rel = measureBubble(ctx, g.bubble.text, relMax, size, font);
+    }
+    stacked = mom.w + rel.w + gap > view.bw;
+    if (stacked) {
+      momMax = Math.min(340, view.bw - 8);
+      relMax = Math.min(300, view.bw * 0.78);
+      mom = measureBubble(ctx, g.momBubble.text, momMax, 24, font);
+      rel = measureBubble(ctx, g.bubble.text, relMax, 26, font);
+    }
+  }
+  let speechBottom = speechTop;
+  const slots = { mom: null, rel: null, hint: null };
+  if (mom && rel && !stacked) {
+    const rowH = Math.max(mom.h, rel.h);
+    slots.mom = {
+      x: b.left + mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
+      tailX: view.momX + 24, minX: b.left, maxX: b.left + mom.w,
+    };
+    slots.rel = {
+      x: b.right - rel.w / 2, y: speechTop + rel.h, maxW: relMax, size: rel.size,
+      tailX: view.cx + 10, minX: b.right - rel.w, maxX: b.right,
+    };
+    speechBottom = speechTop + rowH + tail;
+  } else {
+    if (mom) {
+      slots.mom = {
+        x: b.left + mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
+        tailX: view.momX + 24, minX: b.left, maxX: b.right,
+      };
+      speechBottom = speechTop + mom.h + tail;
+    }
+    if (rel) {
+      const relTop = mom ? speechBottom + 8 : speechTop;
+      slots.rel = {
+        x: Math.min(b.right - rel.w / 2, view.cx + 20 + rel.w / 2), y: relTop + rel.h, maxW: relMax, size: rel.size,
+        tailX: view.cx + 10, minX: b.left, maxX: b.right,
+      };
+      speechBottom = relTop + rel.h + tail;
+    }
+  }
+  if (g.hint && g.phase !== 'tussle') {
+    let size = 52;
+    ctx.font = size + 'px ' + display;
+    let hintW = ctx.measureText(g.hint.text).width + 24;
+    while (hintW > view.bw - 8 && size > 32) {
+      size -= 2;
+      ctx.font = size + 'px ' + display;
+      hintW = ctx.measureText(g.hint.text).width + 24;
+    }
+    let hintH = size + 18;
+    const heartsBottom = speechBottom + 40;
+    const tagTop = view.handsY + 52;
+    let minTop = Math.max(speechBottom + 48, heartsBottom + 6);
+    let maxBottom = tagTop - 8;
+    if (minTop + hintH > maxBottom && size > 32) {
+      size = 32;
+      hintH = size + 18;
+    }
+    if (minTop + hintH > maxBottom) minTop = Math.max(speechBottom + 8, maxBottom - hintH);
+    // 大字落在下巴和红包上沿之间，少挡眼睛，也不压金额
+    let hintY = view.handsY - 86;
+    if (hintY - hintH / 2 < minTop) hintY = minTop + hintH / 2;
+    if (hintY + hintH / 2 > maxBottom) hintY = maxBottom - hintH / 2;
+    slots.hint = { x: view.cx, y: hintY, size: size, top: hintY - hintH / 2, h: hintH, w: hintW };
+  }
+  slots.speechBottom = speechBottom;
+  slots.tail = tail;
+  return slots;
 }
 
 // ---------------- 亲戚姿态 ----------------
@@ -501,8 +603,8 @@ function drawPlayEnvelope(ctx, g, view, rel, font, drag) {
   ctx.globalAlpha = e.alpha;
   if (g.phase === 'thrust' && !drag) {
     drawApproachRing(ctx, g, x, y, s);
-    text(ctx, '推的时机', x, y - 118 * s, 26, BRIGHT_GOLD, font, { stroke: INK, strokeWidth: 6 });
-  } else if (!drag && (g.phase === 'offer' || g.phase === 'windup' || g.phase === 'raise' || g.phase === 'pushed')) {
+    if (!g.hint) text(ctx, '推的时机', x, y - 118 * s, 26, BRIGHT_GOLD, font, { stroke: INK, strokeWidth: 6 });
+  } else if (!g.hint && !drag && (g.phase === 'offer' || g.phase === 'windup' || g.phase === 'raise' || g.phase === 'pushed')) {
     text(ctx, g.phase === 'windup' ? '要塞过来了' : '还没到面前', x, y - 100 * s, 24, CREAM, font, { stroke: INK, strokeWidth: 5 });
   }
   drawEnvelope(ctx, x, y, s, envelopeLayers(g), font, e.rot);
@@ -545,7 +647,7 @@ function drawApproachRing(ctx, g, x, y, s) {
 
 function drawHearts(ctx, g, view, rel, font) {
   if (g.phase === 'leave' || g.phase === 'gone' || g.phase === 'settle') return;
-  const y = Math.max(view.box.top + 112, rel.top - 30);
+  const y = Math.max(view.box.top + 112, rel.top - 30, view.heartsMin || 0);
   if (!isFinite(g.maxHearts)) {
     // 和亲戚的气泡在同一高度，气泡在时让开
     if (!g.bubble) text(ctx, '长辈耐心用不完，红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
@@ -827,7 +929,11 @@ function drawSelectMom(ctx, g, view, font) {
   const cx = view.box.left + 20;
   drawImageFit(ctx, img, cx, top, h, true);
   if (g.momBubble) {
-    bubble(ctx, g.momBubble.text, cx + 140, top + 4, 260, font, { size: 30, minX: view.box.left, tailX: cx + 70 });
+    // Feed 右下是「进详情玩」，气泡右缘让开按钮
+    const maxX = view.entry ? view.entry.x - 10 : view.box.right;
+    bubble(ctx, g.momBubble.text, cx + 140, top + 4, Math.min(260, maxX - view.box.left), font, {
+      size: 28, minX: view.box.left, maxX: maxX, tailX: cx + 70,
+    });
   }
 }
 
@@ -874,8 +980,10 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.fillStyle = 'rgba(40,16,10,0.55)';
   ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
 
-  const cardTop = b.top + 4;
-  const cardH = 478;
+  const cardTop = b.top + 6;
+  ctx.font = '18px ' + font;
+  const tipLines = wrap(ctx, f.tip || '', view.bw - 28).slice(0, 2);
+  const cardH = 404 + Math.max(0, tipLines.length - 1) * 22;
   const k = backOut(Math.min(1, t / 0.45));
   ctx.save();
   ctx.translate(view.cx, cardTop + cardH / 2);
@@ -889,53 +997,56 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.fill();
   const stampS = t < 0.5 ? 1 : 1 + 0.6 * Math.max(0, 1 - (t - 0.5) / 0.2);
   ctx.save();
-  ctx.translate(view.cx, cardTop + 54);
+  ctx.translate(view.cx, cardTop + 46);
   ctx.rotate(-0.05);
   ctx.scale(stampS, stampS);
   ctx.strokeStyle = RED;
   ctx.lineWidth = 5;
-  ctx.font = '48px ' + display;
-  const sw = ctx.measureText(f.tier.title).width + 40;
-  rr(ctx, -sw / 2, -36, sw, 72, 12);
+  ctx.font = '44px ' + display;
+  const sw = ctx.measureText(f.tier.title).width + 36;
+  rr(ctx, -sw / 2, -32, sw, 64, 12);
   ctx.stroke();
-  text(ctx, f.tier.title, 0, 2, 48, RED, display);
+  text(ctx, f.tier.title, 0, 2, 44, RED, display);
   ctx.restore();
-  text(ctx, '三轮共收到 ' + f.received + ' 元红包', view.cx, cardTop + 112, 28, INK, font, { weight: 'bold' });
+  text(ctx, '三轮共收到 ' + f.received + ' 元红包', view.cx, cardTop + 100, 26, INK, font, { weight: 'bold' });
   g.results.forEach(function (r, i) {
-    const y = cardTop + 150 + i * 62;
+    const y = cardTop + 132 + i * 54;
     const rel = REL_BY_KEY[r.rel];
-    text(ctx, rel.name, b.left + 16, y, 26, INK, display, { align: 'left' });
-    text(ctx, r.yuan > 0 ? r.yuan + ' 元 · ' + r.label : '没收到 · ' + r.label, b.left + 88, y, 20, r.yuan > 0 ? RED : '#8A7A70', font, { align: 'left', weight: 'bold' });
+    text(ctx, rel.name, b.left + 16, y, 24, INK, display, { align: 'left' });
+    text(ctx, r.yuan > 0 ? r.yuan + ' 元 · ' + r.label : '没收到 · ' + r.label, b.left + 84, y, 20, r.yuan > 0 ? RED : '#8A7A70', font, { align: 'left', weight: 'bold' });
     const watch = r.yuan > 0 ? ('收下时' + (r.watched ? '妈在看' : '妈没看')) : '没有收下';
-    text(ctx, '推了 ' + r.pushes + ' 次 · ' + watch + ' · 礼数 ' + r.manners, b.left + 16, y + 26, 20, '#6B5040', font, { align: 'left' });
+    text(ctx, '推了 ' + r.pushes + ' 次 · ' + watch + ' · 礼数 ' + r.manners, b.left + 16, y + 24, 20, '#6B5040', font, { align: 'left' });
   });
   const keepPct = Math.round(f.keepRate * 100);
-  text(ctx, '平均礼数 ' + f.manners + '，这局留下 ' + keepPct + '%', view.cx, cardTop + 348, 22, INK, font);
-  text(ctx, '90 全留，70 留两成，40 留一成', view.cx, cardTop + 376, 18, '#6B5040', font);
-  text(ctx, '上交 ' + f.handed + ' 元 · 到手 ' + f.kept + ' 元', view.cx, cardTop + 404, 24, RED, font, { weight: 'bold' });
-  ctx.font = '18px ' + font;
-  const tipLines = wrap(ctx, f.tip || '', view.bw - 28);
-  tipLines.slice(0, 2).forEach(function (l, i) {
-    text(ctx, l, view.cx, cardTop + 436 + i * 22, 18, RED, font);
+  text(ctx, '平均礼数 ' + f.manners + '，这局留下 ' + keepPct + '%', view.cx, cardTop + 300, 22, INK, font);
+  text(ctx, '90 全留，70 留两成，40 留一成', view.cx, cardTop + 326, 18, '#6B5040', font);
+  text(ctx, '上交 ' + f.handed + ' 元 · 到手 ' + f.kept + ' 元', view.cx, cardTop + 354, 24, RED, font, { weight: 'bold' });
+  tipLines.forEach(function (l, i) {
+    text(ctx, l, view.cx, cardTop + 382 + i * 22, 18, RED, font);
   });
   ctx.restore();
   text(ctx, '背景音乐 Happy New Years · Alex McCulloch · CC0', 708, 1528, 16, 'rgba(255,241,214,0.9)', font, { align: 'right', stroke: INK, strokeWidth: 4 });
 
-  // 第二拍：妈妈来收红包
+  // 第二拍：妈妈来收红包。整块落在结算板下面，气泡不压提示句。
   const m = Math.max(0, Math.min(1, (t - 1.3) / 0.5));
   if (m <= 0) return;
-  const bandTop = cardTop + cardH + 8;
-  const bandH = view.again.y - 10 - bandTop;
+  const bandTop = cardTop + cardH + 16;
+  const bandBottom = view.again.y - 16;
+  const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
+  const momBubble = measureBubble(ctx, line, view.bw - 150, 26, font);
+  const bubbleBottom = bandTop + momBubble.h;
+  const rowsTop = bubbleBottom + 28;
+  const rowGap = Math.min(40, Math.max(32, (bandBottom - rowsTop - 36) / 2));
   const img = image(f.keepRate >= 1 ? 'mom-like' : 'mom-collect');
+  const momH = Math.min(220, Math.max(120, bandBottom - bandTop));
   ctx.save();
   ctx.globalAlpha = m;
-  if (img) drawImageFit(ctx, img, b.left + 40 - (1 - ease(m)) * 80, bandTop, Math.min(280, bandH + 10), false);
-  const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
-  bubble(ctx, line, b.left + 250, bandTop + 36, view.bw - 90, font, { size: 26, minX: b.left + 90, maxX: b.right, tailX: b.left + 110 });
-  const nx = b.left + 118;
-  const rows = [['收到', f.received + ' 元', CREAM, 28], ['上交', f.handed + ' 元', '#FFB4A0', 28], ['到手', f.kept + ' 元', BRIGHT_GOLD, 40]];
+  if (img) drawImageFit(ctx, img, b.left + 36 - (1 - ease(m)) * 80, bandTop, momH, false);
+  bubble(ctx, line, b.left + 250, bubbleBottom, view.bw - 150, font, { size: 26, minX: b.left + 96, maxX: b.right, tailX: b.left + 108 });
+  const nx = b.left + 128;
+  const rows = [['收到', f.received + ' 元', CREAM, 28], ['上交', f.handed + ' 元', '#FFB4A0', 28], ['到手', f.kept + ' 元', BRIGHT_GOLD, 36]];
   rows.forEach(function (row, i) {
-    const y = bandTop + 78 + i * 40 + (i === 2 ? 6 : 0);
+    const y = rowsTop + i * rowGap + (i === 2 ? 4 : 0);
     const show = Math.max(0, Math.min(1, (t - 1.6 - i * 0.28) / 0.22));
     if (show <= 0) return;
     ctx.save();
@@ -1065,7 +1176,7 @@ export function drawScene(ctx, app, game, ui) {
   ctx.fillRect(0, 0, app.canvas.width, app.canvas.height);
   app.applyDesignTransform(ctx);
   if (!box) return;
-  const view = layout(box, ui.detail, g.rel);
+  const view = layout(box, ui.detail, g.rel, g.mode);
   view.visBottom = app.H + app.bleed.bottom;
   view.visLeft = -app.bleed.left;
   view.visRight = app.W + app.bleed.right;
@@ -1095,19 +1206,22 @@ export function drawScene(ctx, app, game, ui) {
     drawMom(ctx, g, view, null);
     const rel = drawRelative(ctx, g, view);
     if (g.mode === 'play') {
+      const copy = layoutPlayCopy(ctx, g, view, font, display);
+      view.copy = copy;
+      view.heartsMin = (copy.mom || copy.rel) ? copy.speechBottom + 4 : 0;
       drawHearts(ctx, g, view, rel, font);
       drawPocket(ctx, g, view, g.pocketHeld, font);
       drawPlayEnvelope(ctx, g, view, rel, font, ui.drag);
       drawHand(ctx, g, view, ui.pushT);
       drawFlyingEnvelope(ctx, g, font);
       drawStateMarks(ctx, g, view, rel, display);
-      if (g.bubble) {
-        bubble(ctx, g.bubble.text, view.cx + 40, Math.max(box.top + 190, rel.top - 30), view.bw * 0.78, font,
-          { size: 30, minX: box.left, maxX: box.right, tailX: view.cx + 10, fill: g.bubble.perfect ? BRIGHT_GOLD : CREAM });
+      if (copy.rel) {
+        bubble(ctx, g.bubble.text, copy.rel.x, copy.rel.y, copy.rel.maxW, font,
+          { size: copy.rel.size, minX: copy.rel.minX, maxX: copy.rel.maxX, tailX: copy.rel.tailX, tail: copy.tail, fill: g.bubble.perfect ? BRIGHT_GOLD : CREAM });
       }
-      if (g.momBubble) {
-        bubble(ctx, g.momBubble.text, box.left + 156, box.top + 214, Math.min(300, view.bw - 16), font,
-          { size: 26, minX: box.left, maxX: box.right, tailX: view.momX + 24, fill: '#FFD9D0' });
+      if (copy.mom) {
+        bubble(ctx, g.momBubble.text, copy.mom.x, copy.mom.y, copy.mom.maxW, font,
+          { size: copy.mom.size, minX: copy.mom.minX, maxX: copy.mom.maxX, tailX: copy.mom.tailX, tail: copy.tail, fill: '#FFD9D0' });
       }
     } else {
       drawPocket(ctx, g, view, false, font);
@@ -1117,18 +1231,23 @@ export function drawScene(ctx, app, game, ui) {
     drawResult(ctx, g, view, app, font, display);
   }
 
-  drawParticles(ctx, display);
+  drawParticles(ctx, display, g.phase === 'tussle');
   ctx.restore();
 
   if (g.mode === 'play') drawCoach(ctx, g, view, font, display, ui.drag);
   if (g.mode !== 'result') drawHud(ctx, g, view, font, display);
   if (g.mode === 'select') drawCredit(ctx, view, font);
-  if (g.hint && g.mode === 'play') {
+  if (g.hint && g.mode === 'play' && g.phase !== 'tussle') {
+    const copy = view.copy || layoutPlayCopy(ctx, g, view, font, display);
+    const hint = copy.hint;
     const k = backOut(Math.min(1, g.hint.t / 0.25));
     ctx.save();
-    ctx.translate(view.cx, view.handsY - 170);
+    ctx.translate(hint.x, hint.y);
     ctx.scale(k, k);
-    text(ctx, g.hint.text, 0, 0, 64, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 12 });
+    ctx.fillStyle = 'rgba(58,31,20,0.78)';
+    rr(ctx, -hint.w / 2, -hint.h / 2, hint.w, hint.h, 16);
+    ctx.fill();
+    text(ctx, g.hint.text, 0, 2, hint.size, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 8 });
     ctx.restore();
   }
   if (fx.flash > 0) {
@@ -1140,7 +1259,7 @@ export function drawScene(ctx, app, game, ui) {
     ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
     text(ctx, '接着收', view.cx, view.box.top + view.bh * 0.45, 64, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 12 });
   }
-  if (!ui.detail) drawEntryButton(ctx, view, display);
+  if (!ui.detail && g.mode !== 'result') drawEntryButton(ctx, view, display);
 }
 
 function drawFlyingEnvelope(ctx, g, font) {
@@ -1176,23 +1295,43 @@ function drawStateMarks(ctx, g, view, rel, display) {
 }
 
 function drawTussle(ctx, g, view, display) {
-  const y = view.box.top + view.bh * 0.5;
+  const copy = view.copy;
+  const speechBottom = (copy && copy.speechBottom) || (view.box.top + 114);
+  const heartsBottom = Math.max(speechBottom + 4, view.heartsMin || 0) + 40;
+  // 下巴大约在立绘上沿往下三成，推搡字从这儿落到胸前，不挡眼睛，也不压气泡和金额
+  const chin = view.relTop + view.relH * 0.30;
+  const tagTop = view.handsY + 62;
+  const blockH = 118;
+  let top = Math.max(heartsBottom + 8, chin + 4);
+  if (top + blockH > tagTop) top = Math.max(heartsBottom + 4, tagTop - blockH);
+  const y = top + 24;
   const pulse = 1 + 0.06 * Math.sin(g.pt * 18);
-  text(ctx, '推推搡搡！', view.cx, y, 64 * pulse, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 10 });
+  ctx.save();
+  ctx.fillStyle = 'rgba(58,31,20,0.78)';
+  rr(ctx, view.cx - 132, y - 24, 264, 48, 14);
+  ctx.fill();
+  text(ctx, '推推搡搡！', view.cx, y, 40 * pulse, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 8 });
+  ctx.restore();
   const goal = g.tussleGoal;
-  const w = Math.min(360, view.bw - 80);
+  const w = Math.min(320, view.bw - 80);
   const x = view.cx - w / 2;
-  const by = y + 54;
+  const by = y + 30;
   ctx.fillStyle = 'rgba(58,31,20,0.8)';
-  rr(ctx, x - 6, by - 6, w + 12, 36, 18);
+  rr(ctx, x - 6, by - 6, w + 12, 28, 14);
   ctx.fill();
   ctx.fillStyle = g.tussleTaps >= goal ? '#FFD35A' : '#E8323C';
-  rr(ctx, x, by, w * Math.min(1, g.tussleTaps / goal), 24, 12);
+  rr(ctx, x, by, w * Math.min(1, g.tussleTaps / goal), 16, 8);
   ctx.fill();
   ctx.fillStyle = CREAM;
-  rr(ctx, x, by + 34, w * Math.max(0, 1 - g.pt / g.pdur), 6, 3);
+  rr(ctx, x, by + 22, w * Math.max(0, 1 - g.pt / g.pdur), 6, 3);
   ctx.fill();
-  text(ctx, g.tussleTaps >= goal ? '推赢了！' : '连点推回去 ' + g.tussleTaps + '/' + goal, view.cx, by + 72, 30, CREAM, display, { stroke: INK, strokeWidth: 6 });
+  const count = g.tussleTaps >= goal ? '推赢了！' : '连点推回去 ' + g.tussleTaps + '/' + goal;
+  ctx.font = '24px ' + display;
+  const countW = ctx.measureText(count).width + 28;
+  ctx.fillStyle = 'rgba(58,31,20,0.78)';
+  rr(ctx, view.cx - countW / 2, by + 32, countW, 30, 12);
+  ctx.fill();
+  text(ctx, count, view.cx, by + 47, 24, CREAM, display, { stroke: INK, strokeWidth: 6 });
 }
 
 // 首屏贴图没到之前不画任何文字，背景图一到就先铺背景
