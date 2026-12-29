@@ -5,7 +5,8 @@
 //   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；还没收到场景（null）时按 Feed 处理
 //   - 布局按安全区快照：优先 dy.watchSafeArea，旧 SDK 用 getSafeArea + onSafeAreaChange。没有快照时按 Feed / 详情各自的保守留边
 //   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首屏贴图到齐、点按接好后调用它，标记 SDK 首屏就绪
-//   - 详情入口是 Feed 里自绘的「双手上阵」按钮（openplay.json 的 customDetailEntryButton + dy.enterDetail()）
+//   - 详情入口是 Feed 里自绘的「进详情玩」按钮（openplay.json 的 customDetailEntryButton + dy.enterDetail()）
+//     外竖里竖默认自绘；宿主「进入详情」只在改用平台主按钮时出现，当前没有改
 // 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
 import { createGameProgress } from './cloud-progress.js';

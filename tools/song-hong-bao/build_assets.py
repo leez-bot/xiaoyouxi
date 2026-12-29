@@ -4,10 +4,14 @@
 原图都是纯奶油色底。从画面边缘做连通填充去底，再按目标高度缩放导出 PNG。
 背景图按 720x1560 铺满裁切，导出 JPG。
 
-用法：python3 tools/song-hong-bao/build_assets.py <原图目录>
+用法：
+  python3 tools/song-hong-bao/build_assets.py <原图目录>
+  python3 tools/song-hong-bao/build_assets.py
+不传目录时，依次找环境变量 SONG_HONG_BAO_SOURCE、仓库内 tools/song-hong-bao/source/。
 依赖：pillow numpy scipy
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -114,5 +118,21 @@ def main(src):
         print(f'bg-{key}.jpg', (OUT / f'bg-{key}.jpg').stat().st_size // 1024, 'KB')
 
 
+def source_dir():
+    if len(sys.argv) > 1:
+        return Path(sys.argv[1])
+    env = os.environ.get('SONG_HONG_BAO_SOURCE')
+    if env:
+        return Path(env)
+    local = Path(__file__).resolve().parent / 'source'
+    if local.is_dir():
+        return local
+    sys.exit('请指定原图目录：python3 tools/song-hong-bao/build_assets.py <原图目录>\n'
+             '也可以把原图放进 tools/song-hong-bao/source/，或设置环境变量 SONG_HONG_BAO_SOURCE。')
+
+
 if __name__ == '__main__':
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else '/opt/cursor/artifacts/assets'))
+    src = source_dir()
+    if not src.is_dir():
+        sys.exit('原图目录不存在：' + str(src))
+    main(src)

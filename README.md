@@ -72,9 +72,9 @@ python -m http.server 8765
 
 过年了，姑伯舅姨非要塞给你红包。三轮：前两轮从父方、母方亲戚里挑一位去拜年，第三轮是爷爷奶奶外公外婆。亲戚塞过来时点红包推回去，推在金圈正中算漂亮，可能加码；点自己的兜就收下。每推一次长辈少一颗耐心，心没了就叹气，再不收就揣回去走人（转身时还能拽一下袖子）。妈妈在上面盯着：她看着的时候没推够两下就收，礼数大扣。结算先报三轮共收到多少，再由妈妈按平均礼数决定你能留多少。
 
-Feed 只认独立单击，判定只看点下那一刻的状态。详情入口是 Feed 里自绘的「双手上阵」：在红包上往上滑是推，把红包拖进兜是收，按住兜是悄悄撑开（下一次塞出直接滑进兜，但妈妈看见你一边撑兜一边推会扣礼数）。详情里还有一个彩蛋「推推搡搡」：第二轮起第二次推中，亲戚会跟你来回推，2 秒内连点 8 下就多推出一档；一局只出一次，Feed 里不会出现。本地预览按 Esc 从详情回 Feed。
+Feed 只认独立单击，判定只看点下那一刻的状态。红包还没到面前时，画面写「等红包塞到面前再推」；金圈出现就是推的时机。兜上写着「点这里收」。第 1 轮另有教学，并写明妈妈在看、耐心剩几颗会怎样影响这一下。详情入口是 Feed 里自绘的「进详情玩」：官方文档里，外竖里竖默认自绘，宿主的「进入详情」要改成平台主按钮才会出现，所以没有去掉自绘入口。详情里在红包上往上滑是推，把红包拖进兜是收，按住兜是悄悄撑开（下一次塞出直接滑进兜，但妈妈看见你一边撑兜一边推会扣礼数）。详情里还有一个彩蛋「推推搡搡」：第二轮起第二次推中，亲戚会跟你来回推，2 秒内连点 8 下就多推出一档；一局只出一次，Feed 里不会出现。本地预览按 Esc 从详情回 Feed。挑人和结算画面有背景音乐署名。
 
-素材：角色、背景、手和兜是 AI 生成后去底的图（`tools/song-hong-bao/build_assets.py`）；音效是离线合成的 MP3（`build_audio.py`）；背景音乐是 OpenGameArt 上 elerya 的 [liyan](https://opengameart.org/content/liyan)（CC-BY 3.0）；字体是 Noto Sans SC 和站酷快乐体的子集（SIL OFL 1.1，许可证在 `song-hong-bao/fonts/`，改了文字要重跑 `subset_fonts.py`）。`node tools/song-hong-bao/sim.mjs` 用几种机器人打很多局，检查数值。
+素材：角色、背景、手和兜是 AI 生成后去底的图（`tools/song-hong-bao/build_assets.py`，原图目录用参数、环境变量 `SONG_HONG_BAO_SOURCE`，或放在 `tools/song-hong-bao/source/`）；音效是离线合成的 MP3（`build_audio.py`）；背景音乐是 OpenGameArt 上 Pro Sensory（Alex McCulloch）的 [Happy New Years](https://opengameart.org/content/happy-new-years)，CC0，可商用，作者请求署名。游戏里挑人页和结算页写了「背景音乐 Happy New Years · Alex McCulloch · CC0」。换曲时用 `python3 tools/song-hong-bao/build_audio.py <曲目文件>`，只重编码背景音乐、不重做音效的话也可以直接用 ffmpeg 转成 44.1 kHz 立体声 128 kbps。字体是 Noto Sans SC 和站酷快乐体的子集（SIL OFL 1.1，许可证在 `song-hong-bao/fonts/`，改了文字要重跑 `subset_fonts.py`）。`node tools/song-hong-bao/sim.mjs` 用几种机器人打很多局，检查数值。
 
 ## 包饺子
 

@@ -499,10 +499,24 @@ function drawPlayEnvelope(ctx, g, view, rel, font, drag) {
   }
   ctx.save();
   ctx.globalAlpha = e.alpha;
-  if (g.phase === 'thrust' && !drag) drawApproachRing(ctx, g, x, y, s);
+  if (g.phase === 'thrust' && !drag) {
+    drawApproachRing(ctx, g, x, y, s);
+    text(ctx, '推的时机', x, y - 118 * s, 26, BRIGHT_GOLD, font, { stroke: INK, strokeWidth: 6 });
+  } else if (!drag && (g.phase === 'offer' || g.phase === 'windup' || g.phase === 'raise' || g.phase === 'pushed')) {
+    text(ctx, g.phase === 'windup' ? '要塞过来了' : '还没到面前', x, y - 100 * s, 24, CREAM, font, { stroke: INK, strokeWidth: 5 });
+  }
   drawEnvelope(ctx, x, y, s, envelopeLayers(g), font, e.rot);
   if (g.phase !== 'leave') {
-    drawAmountTag(ctx, x, y + 92 * s, LADDER[g.idx], font, Math.max(0.8, Math.min(1.25, s)) * (g.phase === 'raise' ? 1 + 0.25 * Math.max(0, 1 - g.pt / 0.3) : 1));
+    const tagScale = Math.max(0.8, Math.min(1.25, s)) * (g.phase === 'raise' ? 1 + 0.25 * Math.max(0, 1 - g.pt / 0.3) : 1);
+    let tagX = x;
+    let tagY = y + 92 * s;
+    const coachTop = coachTopOf(view);
+    // 金额落到教学条子后面时，改贴在红包左侧、条子上方
+    if (tagY + 28 * tagScale > coachTop) {
+      tagX = Math.max(view.box.left + 72, x - 118 * s);
+      tagY = coachTop - 34;
+    }
+    drawAmountTag(ctx, tagX, tagY, LADDER[g.idx], font, tagScale);
   }
   ctx.restore();
 }
@@ -534,12 +548,13 @@ function drawHearts(ctx, g, view, rel, font) {
   const y = Math.max(view.box.top + 112, rel.top - 30);
   if (!isFinite(g.maxHearts)) {
     // 和亲戚的气泡在同一高度，气泡在时让开
-    if (!g.bubble) text(ctx, '长辈的红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
+    if (!g.bubble) text(ctx, '长辈耐心用不完，红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
     return;
   }
   const s = 34;
   const gap = 42;
   const x0 = view.cx - (g.maxHearts - 1) * gap / 2;
+  text(ctx, '耐心', x0 - 28, y + 16, 22, CREAM, font, { align: 'right', stroke: INK, strokeWidth: 5 });
   for (let i = 0; i < g.maxHearts; i++) {
     const alive = i < g.hearts;
     const wob = alive && g.hearts === 1 ? Math.sin(g.modeT * 14) * 2 : 0;
@@ -576,7 +591,7 @@ function drawMom(ctx, g, view, final) {
 
 function drawMomEye(ctx, x, y, open, font) {
   ctx.fillStyle = 'rgba(58,31,20,0.75)';
-  rr(ctx, x - 62, y - 26, 124, 52, 26);
+  rr(ctx, x - 74, y - 26, 148, 52, 26);
   ctx.fill();
   ctx.save();
   ctx.translate(x - 30, y);
@@ -598,7 +613,7 @@ function drawMomEye(ctx, x, y, open, font) {
     ctx.stroke();
   }
   ctx.restore();
-  text(ctx, open ? '在看' : '没看', x + 20, y + 1, 26, open ? '#FFB4A0' : '#9BE07A', font);
+  text(ctx, open ? '妈在看' : '妈没看', x + 18, y + 1, 24, open ? '#FFB4A0' : '#9BE07A', font);
 }
 
 // ---------------- 你的手和兜 ----------------
@@ -621,7 +636,7 @@ function drawForeground(ctx, img, x, y, w, h, view, side, from) {
   }
 }
 
-function drawPocket(ctx, g, view, held) {
+function drawPocket(ctx, g, view, held, font) {
   const open = held || fx.pocketGlow > 0 || (g.mode === 'play' && (g.phase === 'settle'));
   const img = image(open ? 'pocket-open' : 'pocket-closed');
   const p = view.pocket;
@@ -631,7 +646,7 @@ function drawPocket(ctx, g, view, held) {
     const w = img.width / img.height * h;
     drawForeground(ctx, img, view.visLeft, p.y + p.h * 0.45 - h * 0.65, w, h, view, 'left', 0.55);
   }
-  if (g.mode === 'play' && g.phase === 'giveup') {
+  if (g.mode === 'play' && (g.phase === 'giveup' || view.pocketCue)) {
     const k = 0.5 + 0.5 * Math.sin(g.modeT * 12);
     ctx.save();
     ctx.globalAlpha = 0.35 + 0.35 * k;
@@ -640,6 +655,10 @@ function drawPocket(ctx, g, view, held) {
     rr(ctx, p.x + 6, p.y + 6, p.w - 12, p.h - 12, 26);
     ctx.stroke();
     ctx.restore();
+  }
+  if (g.mode === 'play' && g.phase !== 'settle' && g.phase !== 'gone') {
+    const cue = held ? '兜已撑开' : view.pocketCue ? (view.detail ? '拖进来' : '点这里收') : (view.detail ? '兜 · 可拖可点' : '兜 · 点这里收');
+    text(ctx, cue, p.x + p.w * 0.5, p.y + p.h - 36, 24, view.pocketCue ? BRIGHT_GOLD : CREAM, font, { stroke: INK, strokeWidth: 5 });
   }
 }
 
@@ -701,7 +720,7 @@ function drawHud(ctx, g, view, font, display) {
   if (g.mode === 'play') {
     const tt = g.time;
     text(ctx, tt.toFixed(1) + '″', view.cx, y + 2, 44, tt >= 10 ? '#FF6B5B' : CREAM, display, { stroke: INK, strokeWidth: 8 });
-    drawMomEye(ctx, b.right - 66, y, g.mom.phase === 'watch' || g.mom.phase === 'turnAway', font);
+    drawMomEye(ctx, b.right - 82, y, g.mom.phase === 'watch' || g.mom.phase === 'turnAway', font);
     const by = y + 56;
     const bw = Math.min(220, view.bw * 0.5);
     const bx = view.cx - bw / 2 + 20;
@@ -740,10 +759,10 @@ function drawPlaque(ctx, rel, cx, y, font, display) {
     ctx.fillRect(cx - 52 + i * 9, y + 58 - i * 3, 16, 22);
   }
   if (isFinite(f.hearts)) {
-    heart(ctx, cx + 18, y + 60, 22);
+    heart(ctx, cx + 8, y + 60, 22);
     ctx.fillStyle = '#E8323C';
     ctx.fill();
-    text(ctx, '×' + f.hearts, cx + 44, y + 72, 24, CREAM, font);
+    text(ctx, '耐心' + f.hearts, cx + 36, y + 72, 20, CREAM, font);
   } else {
     text(ctx, '推不掉', cx + 26, y + 72, 22, BRIGHT_GOLD, font);
   }
@@ -832,7 +851,7 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
 
   const cardTop = b.top + 8;
-  const cardH = 372;
+  const cardH = 424;
   const k = backOut(Math.min(1, t / 0.45));
   ctx.save();
   ctx.translate(view.cx, cardTop + cardH / 2);
@@ -867,6 +886,8 @@ function drawResult(ctx, g, view, app, font, display) {
   });
   text(ctx, '得分 ' + f.score + '   最高 ' + app.store.best, view.cx, cardTop + 308, 26, INK, font);
   text(ctx, '平均礼数 ' + f.manners + '   已拜年 ' + app.store.met + '/12', view.cx, cardTop + 344, 22, '#6B5040', font);
+  text(ctx, '背景音乐 Happy New Years', view.cx, cardTop + 370, 16, '#6B5040', font);
+  text(ctx, 'Alex McCulloch · CC0', view.cx, cardTop + 394, 16, '#6B5040', font);
   ctx.restore();
 
   // 第二拍：妈妈来收红包
@@ -906,6 +927,88 @@ function drawResult(ctx, g, view, app, font, display) {
   }
 }
 
+function momWatching(g) {
+  return g.mom.phase === 'watch' || g.mom.phase === 'turnAway';
+}
+
+// 当前该推、该收，还是先等。第一轮用更直白的句子，并写上妈妈和耐心怎么影响这一下。
+function coachOf(g, detail, dragging) {
+  const watch = momWatching(g);
+  const teach = g.round === 0 && g.firstGame;
+  let main = '看着红包';
+  let act = 'wait';
+  const ph = g.phase;
+  if (dragging) {
+    main = '拖到兜口，放手就收下';
+    act = 'take';
+  } else if (g.pocketHeld) {
+    main = watch ? '妈在看，别一边撑一边推' : '兜已撑开，塞来就进兜';
+  } else if (ph === 'thrust') {
+    main = detail ? '金圈合上时上滑：推回去' : '金圈合上时点红包：推回去';
+    act = 'push';
+  } else if (ph === 'windup') {
+    main = g.fakeNext ? '先别推，看他是不是真塞' : '红包要塞到面前了，准备推';
+  } else if (ph === 'fake') {
+    main = '这是假动作，先别推';
+  } else if (ph === 'giveup') {
+    main = detail ? '他要收回去了：拖进兜，或点兜' : '他要收回去了：点下面的兜';
+    act = 'take';
+  } else if (ph === 'leave') {
+    main = '点他的袖子，拽回来';
+    act = 'grab';
+  } else if (ph === 'doze') {
+    main = '他睡着了，这时候别点';
+  } else if (ph === 'cupEar') {
+    main = '他在装听不见，这时候别推';
+  } else if (ph === 'tussle') {
+    main = '连点红包，把这一下推回去';
+    act = 'push';
+  } else if (g.pushes >= 2 && !watch && (ph === 'offer' || ph === 'raise' || ph === 'pushed' || ph === 'phone')) {
+    main = detail ? '妈没看：把红包拖进兜' : '妈没看：点下面的兜收下';
+    act = 'take';
+  } else if (g.pushes >= 2 && g.hearts <= 1 && isFinite(g.hearts)) {
+    main = detail ? '耐心快没了：拖进兜，或点兜' : '耐心快没了：点兜收下';
+    act = 'take';
+  } else if (ph === 'offer' || ph === 'raise' || ph === 'pushed' || ph === 'phone' || ph === 'enter') {
+    main = teach ? '先等。红包到面前、金圈出现再推' : '等红包塞到面前再推';
+  }
+  const sub1 = !isFinite(g.hearts) ? '长辈耐心用不完，推不掉' : ('耐心剩 ' + g.hearts + ' 颗，推一次少一颗');
+  let sub2;
+  if (watch && g.pushes < 2) sub2 = '妈在看：没推够两下就收，礼数要扣';
+  else if (!watch) sub2 = '妈没看：这时候收，不扣这份礼数';
+  else sub2 = '妈在看：已推够两下，可以收';
+  return { main: main, sub1: sub1, sub2: sub2, act: act };
+}
+
+// Feed 底栏的「进详情玩」会压住条子下沿，条子上移到按钮上方留出空隙。
+function coachTopOf(view) {
+  let top = view.pocket.y + 8;
+  if (view.entry) top = Math.min(top, view.entry.y - 116);
+  return top;
+}
+
+function drawCoach(ctx, g, view, font, display, dragging) {
+  const coach = coachOf(g, view.detail, dragging);
+  view.pocketCue = coach.act === 'take';
+  const b = view.box;
+  const w = Math.min(view.bw - 8, 420);
+  const x = view.cx - w / 2;
+  const top = coachTopOf(view);
+  ctx.fillStyle = 'rgba(58,31,20,0.86)';
+  rr(ctx, x, top, w, 108, 16);
+  ctx.fill();
+  if (g.round === 0 && g.firstGame) {
+    text(ctx, '第 1 轮教学', view.cx, top + 16, 18, BRIGHT_GOLD, font);
+  }
+  text(ctx, coach.main, view.cx, top + (g.round === 0 && g.firstGame ? 42 : 32), 24, coach.act === 'wait' ? CREAM : BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 5 });
+  text(ctx, coach.sub1, view.cx, top + 68, 18, CREAM, font);
+  text(ctx, coach.sub2, view.cx, top + 90, 18, CREAM, font);
+}
+
+function drawCredit(ctx, view, font) {
+  text(ctx, '背景音乐 Happy New Years · Alex McCulloch · CC0', 708, 1528, 16, 'rgba(255,241,214,0.9)', font, { align: 'right', stroke: INK, strokeWidth: 4 });
+}
+
 function drawEntryButton(ctx, view, display) {
   const r = view.entry;
   if (!r) return;
@@ -919,7 +1022,7 @@ function drawEntryButton(ctx, view, display) {
   ctx.lineWidth = 3;
   rr(ctx, r.x + 6, r.y + 6, r.w - 12, r.h - 12, 13);
   ctx.stroke();
-  text(ctx, '双手上阵', r.x + r.w / 2, r.y + r.h / 2 + 2, 34, BRIGHT_GOLD, display);
+  text(ctx, '进详情玩', r.x + r.w / 2, r.y + r.h / 2 + 2, 34, BRIGHT_GOLD, display);
 }
 
 // ---------------- 总入口 ----------------
@@ -947,6 +1050,7 @@ export function drawScene(ctx, app, game, ui) {
     ctx.scale(z, z);
     ctx.translate(-view.cx, -view.handsY);
   }
+  if (g.mode === 'play') view.pocketCue = coachOf(g, view.detail, ui.drag).act === 'take';
   const elderRound = g.round === 2 && (g.mode === 'play' || g.mode === 'banner' || g.mode === 'result');
   view.floorY = drawBackground(ctx, app, elderRound ? 'bg-livingroom' : 'bg-hallway');
   // 妈妈站在地板上、你胳膊后面，腿被前景挡住；按成年人比例，不能比门框矮一大截
@@ -961,7 +1065,7 @@ export function drawScene(ctx, app, game, ui) {
     const rel = drawRelative(ctx, g, view);
     if (g.mode === 'play') {
       drawHearts(ctx, g, view, rel, font);
-      drawPocket(ctx, g, view, g.pocketHeld);
+      drawPocket(ctx, g, view, g.pocketHeld, font);
       drawPlayEnvelope(ctx, g, view, rel, font, ui.drag);
       drawHand(ctx, g, view, ui.pushT);
       drawFlyingEnvelope(ctx, g, font);
@@ -975,7 +1079,7 @@ export function drawScene(ctx, app, game, ui) {
           { size: 28, minX: box.left, maxX: box.right, tailX: view.momX, fill: '#FFD9D0' });
       }
     } else {
-      drawPocket(ctx, g, view, false);
+      drawPocket(ctx, g, view, false, font);
       drawBanner(ctx, g, view, font, display);
     }
   } else if (g.mode === 'result') {
@@ -985,7 +1089,9 @@ export function drawScene(ctx, app, game, ui) {
   drawParticles(ctx, display);
   ctx.restore();
 
+  if (g.mode === 'play') drawCoach(ctx, g, view, font, display, ui.drag);
   if (g.mode !== 'result') drawHud(ctx, g, view, font, display);
+  if (g.mode === 'select') drawCredit(ctx, view, font);
   if (g.hint && g.mode === 'play') {
     const k = backOut(Math.min(1, g.hint.t / 0.25));
     ctx.save();

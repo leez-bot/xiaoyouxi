@@ -202,7 +202,9 @@ export function createGame(options) {
     if (g.hearts <= 0) return startGiveup();
     const dur = short ? 0.3 : between(g.f.offer, rng);
     setPhase('offer', dur);
-    if (!short && rng() < 0.7) say(pick(LINES.offer[g.rel.faction], rng), Math.min(1.6, dur + 0.3));
+    if (!short && rng() < 0.7) {
+      say(pick(LINES.offer[g.rel.faction], rng).replace('{name}', g.rel.name), Math.min(1.6, dur + 0.3));
+    }
   }
 
   function afterOffer() {
