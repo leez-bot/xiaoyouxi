@@ -89,6 +89,14 @@ export const MOM_LINES = {
   pocketOpen: '嘴上说不要，兜张得倒挺大',
   grab: '哎哟丢死人了',
   hurry: '快去拜年',
+  watch: '妈看着呢',
+  lookBack: '妈看过来了',
+  turnAway: '妈要转头了',
+  away: '妈没看，收了不扣礼数',
+  phone: '妈接电话去了',
+  seenCut: '妈看见了，礼数扣了，上交会变多',
+  seenOk: '妈看着，推够了，这笔不扣',
+  unseen: '妈没看见，这笔不扣礼数',
 };
 
 export const TIERS = [

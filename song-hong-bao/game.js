@@ -17,7 +17,7 @@ const CUP_EAR_TIME = 1.0;
 const SNEAK_TIME = 0.6;
 const FAKE_TIME = 0.55;
 const SETTLE_TIME = 0.75;
-const BANNER_TIME = 1.7;
+const BANNER_TIME = 2.4;
 const RESUME_TIME = 0.6;
 // 详情页拖着红包往兜里送时，亲戚的手停在原地等你，最多等这么久
 const GRIP_MAX = 1.5;
@@ -72,7 +72,7 @@ export function createGame(options) {
     tussleUsed: false,
     tussleTaps: 0,
     tussleGoal: TUSSLE_GOAL,
-    mom: { phase: 'watch', t: 0, dur: 99 },
+    mom: { phase: 'watch', t: 0, dur: 99, flash: 0 },
     bubble: null,
     momBubble: null,
     hint: null,
@@ -99,8 +99,13 @@ export function createGame(options) {
     g.bubble = { text: text, t: 0, dur: dur || 1.4 };
   }
 
-  function momSay(text) {
-    g.momBubble = { text: text, t: 0, dur: 1.5 };
+  function momSay(text, dur) {
+    g.momBubble = { text: text, t: 0, dur: dur || 1.8 };
+  }
+
+  function momReact(text) {
+    g.mom.flash = 0.85;
+    momSay(text, 2.1);
   }
 
   function hint(text, key) {
@@ -188,10 +193,13 @@ export function createGame(options) {
     g.settle = null;
     g.bubble = null;
     g.momBubble = null;
+    g.momCut = 0;
+    g.takeImpact = '';
     g.dozeAt = g.f.doze ? 2.5 + rng() * 3 : 0;
     g.phoneDone = g.f.elder || rng() > 0.35;
     g.phoneAt = 4 + rng() * 5;
-    g.mom = g.round === 0 ? { phase: 'watch', t: 0, dur: 999 } : { phase: 'watch', t: 0, dur: between([3, 5], rng) };
+    g.mom = g.round === 0 ? { phase: 'watch', t: 0, dur: 999, flash: 0 } : { phase: 'watch', t: 0, dur: between([3, 5], rng), flash: 0 };
+    momReact(MOM_LINES.watch);
     setPhase('enter', ENTER_TIME);
     emit('sfx', { name: 'gong' });
     return true;
@@ -261,9 +269,12 @@ export function createGame(options) {
     g.pocketHeld = false;
     g.gripped = false;
     const score = Math.round(yuan * (0.5 + g.manners / 100));
+    if (outcome === 'lost') { g.momCut = 0; g.takeImpact = ''; }
     g.settle = {
       outcome: outcome, yuan: yuan, label: label, score: score,
       manners: g.manners, time: g.time, rel: g.rel.key,
+      pushes: g.pushes, watched: momWatching(), momCut: g.momCut || 0,
+      impact: g.takeImpact || '',
     };
     setPhase(outcome === 'lost' ? 'gone' : 'settle', SETTLE_TIME);
     if (yuan > 0) {
@@ -284,10 +295,19 @@ export function createGame(options) {
       label = '顺势收下';
       addManners(5);
     }
+    g.momCut = 0;
     if (momWatching() && g.pushes < 2) {
       addManners(-30);
-      momSay(MOM_LINES.glare);
+      g.momCut = 30;
+      g.takeImpact = MOM_LINES.seenCut;
+      momReact(MOM_LINES.glare);
       emit('fx', { kind: 'glare' });
+    } else if (momWatching()) {
+      g.takeImpact = MOM_LINES.seenOk;
+      momSay(MOM_LINES.seenOk, 2.0);
+    } else {
+      g.takeImpact = MOM_LINES.unseen;
+      momSay(MOM_LINES.unseen, 2.0);
     }
     say(pick(LINES.take, rng), 1.2);
     finish('take', yuan, label);
@@ -295,10 +315,19 @@ export function createGame(options) {
 
   function forced(label, line) {
     if (g.pocketHeld && label === '被硬塞') return takeNow('thrust');
+    g.momCut = 0;
     if (g.pushes === 0 && momWatching() && label === '被硬塞') {
       addManners(-15);
-      momSay(MOM_LINES.noPush);
+      g.momCut = 15;
+      g.takeImpact = MOM_LINES.seenCut;
+      momReact(MOM_LINES.noPush);
       emit('fx', { kind: 'glare' });
+    } else if (!momWatching()) {
+      g.takeImpact = MOM_LINES.unseen;
+      momSay(MOM_LINES.unseen, 2.0);
+    } else {
+      g.takeImpact = MOM_LINES.seenOk;
+      momSay(MOM_LINES.seenOk, 2.0);
     }
     say(line || LINES.forced, 1.2);
     finish('forced', amount(), label);
@@ -401,8 +430,10 @@ export function createGame(options) {
     if (g.mode !== 'play' || g.phase !== 'leave' || g.grabUsed) return false;
     g.grabUsed = true;
     addManners(-40);
+    g.momCut = 0;
+    g.takeImpact = '最后一拽，礼数大扣，上交会变多';
     say(LINES.grab, 1.2);
-    momSay(MOM_LINES.grab);
+    momReact(MOM_LINES.grab);
     emit('sfx', { name: 'grab' });
     emit('fx', { kind: 'grab' });
     finish('grab', amount(), '最后一拽');
@@ -456,6 +487,12 @@ export function createGame(options) {
     const got = g.results.filter(function (r) { return r.yuan > 0; }).length;
     const keepRate = avg >= 90 ? 1 : avg >= 70 ? 0.2 : avg >= 40 ? 0.1 : 0;
     const kept = Math.round(received * keepRate);
+    const seenEarly = g.results.some(function (r) { return r.yuan > 0 && r.watched && r.pushes < 2; });
+    let tip = '妈看着时，先推两次再收，礼数高了到手才多';
+    if (seenEarly) tip = '下次妈看着时，先推两次再收';
+    else if (avg < 70) tip = '妈没看的时候再收，礼数少掉，到手会多';
+    else if (avg < 90) tip = '平均礼数到 90，妈就让你全留下';
+    else tip = '这回礼数够了，妈让你自己留着';
     let tier = TIERS[4];
     if (got === 3 && avg >= 90) tier = TIERS[0];
     else if (got === 3 && avg >= 70) tier = TIERS[1];
@@ -464,7 +501,7 @@ export function createGame(options) {
     const best = g.results.reduce(function (b, r) { return r.yuan > b.yuan ? r : b; }, g.results[0]);
     return {
       received: received, score: score, manners: Math.round(avg), keepRate: keepRate,
-      kept: kept, handed: received - kept, tier: tier, got: got, best: best,
+      kept: kept, handed: received - kept, tier: tier, got: got, best: best, tip: tip,
     };
   }
 
@@ -488,10 +525,10 @@ export function createGame(options) {
     const turnedBefore = momWatching();
     if (g.round === 0 && m.phase === 'watch') { m.t = 0; return; }
     m.t = 0;
-    if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.4; }
-    else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between([2, 3], rng); }
-    else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.4; }
-    else { m.phase = 'watch'; m.dur = between([3, 5], rng); }
+    if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.4; momReact(MOM_LINES.turnAway); }
+    else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between([2, 3], rng); momReact(MOM_LINES.away); }
+    else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.4; momReact(MOM_LINES.lookBack); }
+    else { m.phase = 'watch'; m.dur = between([3, 5], rng); m.flash = 0.85; }
     if (m.phase === 'turnAway' || m.phase === 'turnBack') emit('sfx', { name: 'tell' });
     if (turnedBefore && !momWatching() && g.round === 1) hint('妈没看！', 'momAway');
   }
@@ -530,6 +567,7 @@ export function createGame(options) {
         g.mom.phase = 'chat';
         g.mom.t = 0;
         g.mom.dur = PHONE_TIME;
+        momReact(MOM_LINES.phone);
         return;
       }
     }
@@ -580,6 +618,7 @@ export function createGame(options) {
     const scaled = dt * g.slowmo;
     g.modeT += dt;
     if (g.bubble) { g.bubble.t += dt; if (g.bubble.t > g.bubble.dur) g.bubble = null; }
+    if (g.mom.flash > 0) g.mom.flash = Math.max(0, g.mom.flash - dt);
     if (g.momBubble) { g.momBubble.t += dt; if (g.momBubble.t > g.momBubble.dur) g.momBubble = null; }
     if (g.hint) { g.hint.t += dt; if (g.hint.t > g.hint.dur) g.hint = null; }
     if (g.mode === 'play') tickPlay(scaled);

@@ -574,14 +574,22 @@ function drawMom(ctx, g, view, final) {
   let rot = 0;
   if (final) name = final.keepRate >= 1 ? 'mom-like' : 'mom-collect';
   else if (g.mode === 'select') name = 'mom-collect';
-  else if (m.phase === 'chat') name = 'mom-chat';
-  else if (m.phase === 'turnAway') rot = 0.05 * (m.t / 0.4);
-  else if (m.phase === 'turnBack') { name = 'mom-chat'; rot = -0.05 * (1 - m.t / 0.4); }
+  else if (m.phase === 'chat' || m.phase === 'turnBack' || (m.phase === 'turnAway' && m.t > 0.16)) name = 'mom-chat';
+  else if (m.phase === 'turnAway') rot = 0.28 * (m.t / 0.4);
+  if (m.phase === 'turnBack') rot = -0.22 * (1 - m.t / 0.4);
   const img = image(name);
   if (!img) return;
   const glare = fx.glare > 0 ? 1 + 0.12 * Math.sin(fx.glare / 0.6 * Math.PI) : 1;
-  const h = view.momH * glare;
+  const flash = !final && m.flash > 0 ? m.flash / 0.85 : 0;
+  const h = view.momH * glare * (1 + 0.08 * flash);
   ctx.save();
+  if (flash > 0) {
+    const watching = m.phase === 'watch' || m.phase === 'turnBack';
+    ctx.fillStyle = watching ? 'rgba(232,50,60,' + (0.22 * flash) + ')' : 'rgba(123,200,108,' + (0.22 * flash) + ')';
+    ctx.beginPath();
+    ctx.ellipse(view.momX, view.momTop + h * 0.28, h * 0.28, h * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.translate(view.momX, view.momTop + h);
   ctx.rotate(rot);
   ctx.translate(-view.momX, -(view.momTop + h));
@@ -589,20 +597,24 @@ function drawMom(ctx, g, view, final) {
   ctx.restore();
 }
 
-function drawMomEye(ctx, x, y, open, font) {
-  ctx.fillStyle = 'rgba(58,31,20,0.75)';
-  rr(ctx, x - 74, y - 26, 148, 52, 26);
+function drawMomEye(ctx, x, y, open, font, flash) {
+  const pulse = flash > 0 ? 1 + 0.08 * Math.sin((1 - flash) * Math.PI) : 1;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pulse, pulse);
+  ctx.fillStyle = open ? 'rgba(140,28,24,0.92)' : 'rgba(28,78,36,0.92)';
+  rr(ctx, -86, -30, 172, 60, 28);
   ctx.fill();
   ctx.save();
-  ctx.translate(x - 30, y);
+  ctx.translate(-36, 0);
   if (open) {
     ctx.fillStyle = '#fff';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 20, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 22, 13, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
     ctx.fill();
   } else {
     ctx.strokeStyle = '#fff';
@@ -613,7 +625,8 @@ function drawMomEye(ctx, x, y, open, font) {
     ctx.stroke();
   }
   ctx.restore();
-  text(ctx, open ? '妈在看' : '妈没看', x + 18, y + 1, 24, open ? '#FFB4A0' : '#9BE07A', font);
+  text(ctx, open ? '妈在看' : '妈没看', 22, 1, 26, open ? '#FFD2C8' : '#C8F0B4', font);
+  ctx.restore();
 }
 
 // ---------------- 你的手和兜 ----------------
@@ -720,7 +733,7 @@ function drawHud(ctx, g, view, font, display) {
   if (g.mode === 'play') {
     const tt = g.time;
     text(ctx, tt.toFixed(1) + '″', view.cx, y + 2, 44, tt >= 10 ? '#FF6B5B' : CREAM, display, { stroke: INK, strokeWidth: 8 });
-    drawMomEye(ctx, b.right - 82, y, g.mom.phase === 'watch' || g.mom.phase === 'turnAway', font);
+    drawMomEye(ctx, b.right - 92, y, g.mom.phase === 'watch' || g.mom.phase === 'turnAway', font, g.mom.flash || 0);
     const by = y + 56;
     const bw = Math.min(220, view.bw * 0.5);
     const bx = view.cx - bw / 2 + 20;
@@ -824,21 +837,32 @@ function drawBanner(ctx, g, view, font, display) {
   if (!r) return;
   const t = Math.min(1, g.modeT / 0.25);
   const y = view.box.top + view.bh * 0.44;
-  const h = 200;
+  const h = r.impact ? 268 : 200;
   ctx.save();
   ctx.globalAlpha = t;
   ctx.fillStyle = INK;
   ctx.fillRect(-400, y - h / 2 - 5, view.box.right + 800, h + 10);
   ctx.fillStyle = r.yuan > 0 ? RED : '#5B4A40';
   ctx.fillRect(-400, y - h / 2, view.box.right + 800, h);
-  text(ctx, r.label, view.cx, y - 54, 52, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 8 });
+  text(ctx, r.label, view.cx, y - h / 2 + 40, 48, BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 8 });
   const line = r.yuan > 0
     ? '本轮用时 ' + r.time.toFixed(1) + ' 秒，收到 ' + r.yuan + ' 元红包'
     : '本轮用时 ' + r.time.toFixed(1) + ' 秒，红包被收回去了';
-  ctx.font = '27px ' + font;
-  const lines = wrap(ctx, line, view.bw + 40);
-  lines.forEach(function (l, i) { text(ctx, l, view.cx, y + 12 + i * 40, 27, CREAM, font); });
-  text(ctx, '礼数 ' + r.manners + ' · 得分 ' + r.score, view.cx, y + 12 + lines.length * 40 + 6, 26, GOLD, font);
+  ctx.font = '24px ' + font;
+  const lines = wrap(ctx, line, view.bw + 24);
+  lines.forEach(function (l, i) { text(ctx, l, view.cx, y - h / 2 + 92 + i * 34, 24, CREAM, font); });
+  const factY = y - h / 2 + 92 + lines.length * 34 + 8;
+  if (r.yuan > 0) {
+    text(ctx, '推了 ' + r.pushes + ' 次 · 收下时' + (r.watched ? '妈在看' : '妈没看'), view.cx, factY, 24, CREAM, font);
+  }
+  text(ctx, '礼数 ' + r.manners + (r.momCut ? '（被看见扣了 ' + r.momCut + '）' : '') + ' · 得分 ' + r.score, view.cx, factY + (r.yuan > 0 ? 34 : 0), 24, GOLD, font);
+  if (r.impact) {
+    ctx.font = '22px ' + font;
+    const impactLines = wrap(ctx, r.impact, view.bw + 16);
+    impactLines.forEach(function (l, i) {
+      text(ctx, l, view.cx, factY + 70 + i * 30, 22, r.momCut ? '#FFD2C8' : '#C8F0B4', font);
+    });
+  }
   ctx.restore();
 }
 
@@ -850,8 +874,8 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.fillStyle = 'rgba(40,16,10,0.55)';
   ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
 
-  const cardTop = b.top + 8;
-  const cardH = 424;
+  const cardTop = b.top + 4;
+  const cardH = 478;
   const k = backOut(Math.min(1, t / 0.45));
   ctx.save();
   ctx.translate(view.cx, cardTop + cardH / 2);
@@ -876,41 +900,48 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.stroke();
   text(ctx, f.tier.title, 0, 2, 48, RED, display);
   ctx.restore();
-  text(ctx, '三轮共收到 ' + f.received + ' 元红包', view.cx, cardTop + 118, 30, INK, font, { weight: 'bold' });
+  text(ctx, '三轮共收到 ' + f.received + ' 元红包', view.cx, cardTop + 112, 28, INK, font, { weight: 'bold' });
   g.results.forEach(function (r, i) {
-    const y = cardTop + 166 + i * 42;
+    const y = cardTop + 150 + i * 62;
     const rel = REL_BY_KEY[r.rel];
-    text(ctx, rel.name, b.left + 20, y, 28, INK, display, { align: 'left' });
-    text(ctx, r.yuan > 0 ? r.yuan + ' 元' : '没收到', b.left + 100, y, 26, r.yuan > 0 ? RED : '#8A7A70', font, { align: 'left', weight: 'bold' });
-    text(ctx, r.time.toFixed(1) + ' 秒 · ' + r.label, b.right - 16, y, 22, '#6B5040', font, { align: 'right' });
+    text(ctx, rel.name, b.left + 16, y, 26, INK, display, { align: 'left' });
+    text(ctx, r.yuan > 0 ? r.yuan + ' 元 · ' + r.label : '没收到 · ' + r.label, b.left + 88, y, 20, r.yuan > 0 ? RED : '#8A7A70', font, { align: 'left', weight: 'bold' });
+    const watch = r.yuan > 0 ? ('收下时' + (r.watched ? '妈在看' : '妈没看')) : '没有收下';
+    text(ctx, '推了 ' + r.pushes + ' 次 · ' + watch + ' · 礼数 ' + r.manners, b.left + 16, y + 26, 20, '#6B5040', font, { align: 'left' });
   });
-  text(ctx, '得分 ' + f.score + '   最高 ' + app.store.best, view.cx, cardTop + 308, 26, INK, font);
-  text(ctx, '平均礼数 ' + f.manners + '   已拜年 ' + app.store.met + '/12', view.cx, cardTop + 344, 22, '#6B5040', font);
-  text(ctx, '背景音乐 Happy New Years', view.cx, cardTop + 370, 16, '#6B5040', font);
-  text(ctx, 'Alex McCulloch · CC0', view.cx, cardTop + 394, 16, '#6B5040', font);
+  const keepPct = Math.round(f.keepRate * 100);
+  text(ctx, '平均礼数 ' + f.manners + '，这局留下 ' + keepPct + '%', view.cx, cardTop + 348, 22, INK, font);
+  text(ctx, '90 全留，70 留两成，40 留一成', view.cx, cardTop + 376, 18, '#6B5040', font);
+  text(ctx, '上交 ' + f.handed + ' 元 · 到手 ' + f.kept + ' 元', view.cx, cardTop + 404, 24, RED, font, { weight: 'bold' });
+  ctx.font = '18px ' + font;
+  const tipLines = wrap(ctx, f.tip || '', view.bw - 28);
+  tipLines.slice(0, 2).forEach(function (l, i) {
+    text(ctx, l, view.cx, cardTop + 436 + i * 22, 18, RED, font);
+  });
   ctx.restore();
+  text(ctx, '背景音乐 Happy New Years · Alex McCulloch · CC0', 708, 1528, 16, 'rgba(255,241,214,0.9)', font, { align: 'right', stroke: INK, strokeWidth: 4 });
 
   // 第二拍：妈妈来收红包
   const m = Math.max(0, Math.min(1, (t - 1.3) / 0.5));
   if (m <= 0) return;
-  const bandTop = cardTop + cardH + 14;
-  const bandH = view.again.y - 14 - bandTop;
+  const bandTop = cardTop + cardH + 8;
+  const bandH = view.again.y - 10 - bandTop;
   const img = image(f.keepRate >= 1 ? 'mom-like' : 'mom-collect');
   ctx.save();
   ctx.globalAlpha = m;
-  if (img) drawImageFit(ctx, img, b.left + 56 - (1 - ease(m)) * 120, bandTop, Math.min(360, bandH + 30), false);
+  if (img) drawImageFit(ctx, img, b.left + 40 - (1 - ease(m)) * 80, bandTop, Math.min(280, bandH + 10), false);
   const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
-  bubble(ctx, line, b.left + 280, bandTop + 58, view.bw - 120, font, { size: 28, minX: b.left + 120, maxX: b.right, tailX: b.left + 132 });
-  const nx = b.left + 140;
-  const rows = [['收到', f.received + ' 元', CREAM, 34], ['上交', f.handed + ' 元', '#FFB4A0', 34], ['到手', f.kept + ' 元', BRIGHT_GOLD, 50]];
+  bubble(ctx, line, b.left + 250, bandTop + 36, view.bw - 90, font, { size: 26, minX: b.left + 90, maxX: b.right, tailX: b.left + 110 });
+  const nx = b.left + 118;
+  const rows = [['收到', f.received + ' 元', CREAM, 28], ['上交', f.handed + ' 元', '#FFB4A0', 28], ['到手', f.kept + ' 元', BRIGHT_GOLD, 40]];
   rows.forEach(function (row, i) {
-    const y = bandTop + 104 + i * 54 + (i === 2 ? 8 : 0);
-    const show = Math.max(0, Math.min(1, (t - 1.6 - i * 0.35) / 0.25));
+    const y = bandTop + 78 + i * 40 + (i === 2 ? 6 : 0);
+    const show = Math.max(0, Math.min(1, (t - 1.6 - i * 0.28) / 0.22));
     if (show <= 0) return;
     ctx.save();
     ctx.globalAlpha = m * show;
-    text(ctx, row[0], nx, y, 28, CREAM, font, { align: 'left', stroke: INK, strokeWidth: 6 });
-    text(ctx, row[1], nx + 76, y, row[3], row[2], display, { align: 'left', stroke: INK, strokeWidth: 8 });
+    text(ctx, row[0], nx, y, 24, CREAM, font, { align: 'left', stroke: INK, strokeWidth: 6 });
+    text(ctx, row[1], nx + 64, y, row[3], row[2], display, { align: 'left', stroke: INK, strokeWidth: 7 });
     ctx.restore();
   });
   ctx.restore();
@@ -1075,8 +1106,8 @@ export function drawScene(ctx, app, game, ui) {
           { size: 30, minX: box.left, maxX: box.right, tailX: view.cx + 10, fill: g.bubble.perfect ? BRIGHT_GOLD : CREAM });
       }
       if (g.momBubble) {
-        bubble(ctx, g.momBubble.text, view.momX + 30, view.momTop + 30, view.bw * 0.7, font,
-          { size: 28, minX: box.left, maxX: box.right, tailX: view.momX, fill: '#FFD9D0' });
+        bubble(ctx, g.momBubble.text, box.left + 156, box.top + 214, Math.min(300, view.bw - 16), font,
+          { size: 26, minX: box.left, maxX: box.right, tailX: view.momX + 24, fill: '#FFD9D0' });
       }
     } else {
       drawPocket(ctx, g, view, false, font);
