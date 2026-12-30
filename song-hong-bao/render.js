@@ -185,12 +185,16 @@ function pop(str, x, y, color, size) {
   fx.pops.push({ str: str, x: x, y: y, color: color, size: size || 40, life: 0, max: 1.1 });
 }
 
-export function spawnFx(ev, view) {
+export function spawnFx(ev, view, g) {
   const envX = view.cx;
   const envY = view.handsY;
   if (ev.kind === 'perfect') {
     burst(envX, envY, 16, 'coin');
-    pop('推得漂亮', envX + 148, envY - 28, BRIGHT_GOLD, 42);
+    if (ev.tussleWin) {
+      pop('推得漂亮', envX, raisedEnvelopeTop(g, view) - 52, BRIGHT_GOLD, 42);
+    } else {
+      pop('推得漂亮', envX + 148, envY - 28, BRIGHT_GOLD, 42);
+    }
     fx.shake = 0.18;
     fx.flash = 0.12;
     fx.flashColor = 'rgba(255,224,138,';
@@ -202,7 +206,7 @@ export function spawnFx(ev, view) {
   } else if (ev.kind === 'raise') {
     burst(envX, envY, 14, 'coin');
     burst(envX, envY, 12, 'confetti');
-    pop('¥' + ev.yuan, envX, envY - 150, BRIGHT_GOLD, 60);
+    pop('¥' + ev.yuan, envX, raisedEnvelopeTop(g, view) - 128, BRIGHT_GOLD, 60);
     fx.shake = 0.22;
     fx.zoom = 0.35;
   } else if (ev.kind === 'pocket') {
@@ -375,7 +379,7 @@ function bubble(ctx, str, x, y, maxW, font, opts) {
 }
 
 // 妈妈气泡、亲戚气泡和大字各占一块，并排不下就上下错开。
-function layoutPlayCopy(ctx, g, view, font, display) {
+function layoutPlayCopy(ctx, g, view, font, display, envTop) {
   const b = view.box;
   const speechTop = b.top + 114;
   const gap = 10;
@@ -445,15 +449,16 @@ function layoutPlayCopy(ctx, g, view, font, display) {
     }
     let hintH = size + 18;
     const heartsBottom = speechBottom + 40;
-    const tagTop = view.handsY + 52;
+    // 红包上沿以上才放教学大字，整块不压「福」
+    const envelopeTop = envTop !== undefined ? envTop : view.handsY - 84;
     let minTop = Math.max(speechBottom + 48, heartsBottom + 6);
-    let maxBottom = tagTop - 8;
+    let maxBottom = envelopeTop - 28;
     if (minTop + hintH > maxBottom && size > 32) {
       size = 32;
       hintH = size + 18;
     }
     if (minTop + hintH > maxBottom) minTop = Math.max(speechBottom + 8, maxBottom - hintH);
-    // 大字落在下巴和红包上沿之间，少挡眼睛，也不压金额
+    // 「妈没看！」整块停在红包上沿之上，并避开上方气泡和耐心
     let hintY = view.handsY - 86;
     if (hintY - hintH / 2 < minTop) hintY = minTop + hintH / 2;
     if (hintY + hintH / 2 > maxBottom) hintY = maxBottom - hintH / 2;
@@ -584,7 +589,50 @@ function drawRelative(ctx, g, view) {
 }
 
 function envelopeLayers(g) {
+  if (!g || !g.f) return 1;
   return Math.min(4, 1 + Math.max(0, g.idx - g.f.start));
+}
+
+function envelopeExtent(s, layers, rot) {
+  const halfW = 60 * s + (layers - 1) * 10 * s + 4;
+  const halfH = 80 * s + (layers - 1) * 12 * s + 4;
+  const c = Math.abs(Math.cos(rot || 0));
+  const si = Math.abs(Math.sin(rot || 0));
+  return { x: halfW * c + halfH * si, y: halfH * c + halfW * si };
+}
+
+function liveEnvelope(g, view) {
+  if (!g || !g.rel) return { x: view.cx, y: view.handsY, s: 1, top: view.handsY - 84 };
+  const pose = relPose(g);
+  const relH = view.relH * pose.s;
+  const relTop = view.relTop + pose.dy + (view.relH - relH) * 0.5;
+  const relCx = view.cx + pose.dx;
+  const e = pose.env;
+  const y = relTop + g.rel.anchor * relH + e.dy;
+  const s = e.s * (relH / view.relH);
+  const ext = envelopeExtent(s, envelopeLayers(g), e.rot);
+  let top = y - ext.y;
+  // 塞到面前时金圈比红包更高，大字要让开圈的上沿
+  if (g.phase === 'thrust') top = Math.min(top, y - 104 * s);
+  return { x: relCx + e.dx, y: y, s: s, top: top };
+}
+
+// 加码时红包放到约 1.4 倍，金额和「推得漂亮」按放大后的上沿再抬高
+function raisedEnvelopeTop(g, view) {
+  const live = liveEnvelope(g, view);
+  const s = Math.max(live.s, 1.4);
+  const ext = envelopeExtent(s, envelopeLayers(g), 0);
+  return live.y - ext.y;
+}
+
+// 彩蛋里红包下移并左右晃，按这一段最高位置留空
+function tussleHighestEnvelopeTop(g, view) {
+  if (!g || !g.rel) return view.handsY - 70;
+  const relH = view.relH;
+  const relTop = view.relTop - 4;
+  const y = relTop + g.rel.anchor * relH + 20;
+  const ext = envelopeExtent(1, envelopeLayers(g), 0.25);
+  return y - ext.y;
 }
 
 function drawPlayEnvelope(ctx, g, view, rel, font, drag) {
@@ -605,7 +653,9 @@ function drawPlayEnvelope(ctx, g, view, rel, font, drag) {
     drawApproachRing(ctx, g, x, y, s);
     if (!g.hint) text(ctx, '推的时机', x, y - 118 * s, 26, BRIGHT_GOLD, font, { stroke: INK, strokeWidth: 6 });
   } else if (!g.hint && !drag && (g.phase === 'offer' || g.phase === 'windup' || g.phase === 'raise' || g.phase === 'pushed')) {
-    text(ctx, g.phase === 'windup' ? '要塞过来了' : '还没到面前', x, y - 100 * s, 24, CREAM, font, { stroke: INK, strokeWidth: 5 });
+    const ext = envelopeExtent(s, envelopeLayers(g), e.rot);
+    // 状态字整块停在红包上沿之上，加码放大时也让开描边
+    text(ctx, g.phase === 'windup' ? '要塞过来了' : '还没到面前', x, y - ext.y - 42, 24, CREAM, font, { stroke: INK, strokeWidth: 5 });
   }
   drawEnvelope(ctx, x, y, s, envelopeLayers(g), font, e.rot);
   if (g.phase !== 'leave') {
@@ -670,32 +720,86 @@ function drawHearts(ctx, g, view, rel, font) {
 }
 
 // ---------------- 妈妈 ----------------
+function momAwayPhase(g) {
+  if (!g || g.phase === 'phone') return false;
+  // 转开、看回来仍用正面立绘；侧身塞红包只出现在没看的那段
+  return g.mom.phase === 'chat';
+}
+
+function momShowsAway(g) {
+  return momAwayPhase(g) && !!image('mom-away');
+}
+
 function drawMom(ctx, g, view, final) {
   const m = g.mom;
   let name = 'mom-watch';
   let rot = 0;
+  view.momAwayPending = false;
   if (final) name = final.keepRate >= 1 ? 'mom-like' : 'mom-collect';
   else if (g.mode === 'select') name = 'mom-collect';
-  else if (m.phase === 'chat' || m.phase === 'turnBack' || (m.phase === 'turnAway' && m.t > 0.16)) name = 'mom-chat';
+  else if (g.phase === 'phone') name = 'mom-chat';
+  else if (momShowsAway(g)) {
+    // 没看的宽立绘等亲戚画完再画，小孩不会被亲戚挡住
+    view.momAwayPending = true;
+  } else if (momAwayPhase(g)) name = 'mom-chat';
   else if (m.phase === 'turnAway') rot = 0.28 * (m.t / 0.4);
   if (m.phase === 'turnBack') rot = -0.22 * (1 - m.t / 0.4);
+  if (view.momAwayPending) return;
   const img = image(name);
   if (!img) return;
   const glare = fx.glare > 0 ? 1 + 0.12 * Math.sin(fx.glare / 0.6 * Math.PI) : 1;
   const flash = !final && m.flash > 0 ? m.flash / 0.85 : 0;
   const h = view.momH * glare * (1 + 0.08 * flash);
+  const cx = view.momX;
+  const feet = view.momTop + view.momH;
   ctx.save();
   if (flash > 0) {
     const watching = m.phase === 'watch' || m.phase === 'turnBack';
     ctx.fillStyle = watching ? 'rgba(232,50,60,' + (0.22 * flash) + ')' : 'rgba(123,200,108,' + (0.22 * flash) + ')';
     ctx.beginPath();
-    ctx.ellipse(view.momX, view.momTop + h * 0.28, h * 0.28, h * 0.34, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, feet - h * 0.72, h * 0.28, h * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.translate(view.momX, view.momTop + h);
+  ctx.translate(cx, feet);
   ctx.rotate(rot);
-  ctx.translate(-view.momX, -(view.momTop + h));
-  drawImageFit(ctx, img, view.momX, view.momTop - (h - view.momH), h, false);
+  ctx.translate(-cx, -feet);
+  drawImageFit(ctx, img, cx, feet - h, h, false);
+  ctx.restore();
+}
+
+// 没看时妈妈侧过身把红包塞给旁边的小孩。高度尽量和看着时一致，Feed 前景才挡不住两人的头。
+function drawMomAway(ctx, g, view) {
+  if (!view.momAwayPending) return;
+  const img = image('mom-away');
+  if (!img) return;
+  const flash = g.mom.flash > 0 ? g.mom.flash / 0.85 : 0;
+  const glare = fx.glare > 0 ? 1 + 0.12 * Math.sin(fx.glare / 0.6 * Math.PI) : 1;
+  const feet = view.momTop + view.momH;
+  let h = view.momH * glare * (1 + 0.08 * flash);
+  const left = Math.max(view.visLeft + 2, 0);
+  const pocketTop = view.pocket.y + view.pocket.h * 0.45 - 760 * 0.65;
+  // 小孩头顶大约在贴图 72/640 处，至少露出前景上沿
+  const minH = Math.max(220, (feet - pocketTop + 18) / 0.86);
+  if (h < minH) h = Math.min(view.momH, minH);
+  let w = img.width / img.height * h;
+  let cx = left + w / 2;
+  const faceX = left + w * 0.76;
+  const envLeft = view.cx - 68;
+  if (faceX > envLeft && h > minH) {
+    const room = Math.max(160, envLeft - left);
+    const shrunk = room / (img.width / img.height);
+    h = Math.max(minH, Math.min(h, shrunk));
+    w = img.width / img.height * h;
+    cx = left + w / 2;
+  }
+  ctx.save();
+  if (flash > 0) {
+    ctx.fillStyle = 'rgba(123,200,108,' + (0.22 * flash) + ')';
+    ctx.beginPath();
+    ctx.ellipse(cx, feet - h * 0.72, h * 0.28, h * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  drawImageFit(ctx, img, cx, feet - h, h, false);
   ctx.restore();
 }
 
@@ -1206,11 +1310,16 @@ export function drawScene(ctx, app, game, ui) {
     drawMom(ctx, g, view, null);
     const rel = drawRelative(ctx, g, view);
     if (g.mode === 'play') {
-      const copy = layoutPlayCopy(ctx, g, view, font, display);
+      const env = liveEnvelope(g, view);
+      view.envTop = env.top;
+      view.tussleEnvTop = tussleHighestEnvelopeTop(g, view);
+      const copy = layoutPlayCopy(ctx, g, view, font, display, g.phase === 'tussle' ? view.tussleEnvTop : view.envTop);
       view.copy = copy;
       view.heartsMin = (copy.mom || copy.rel) ? copy.speechBottom + 4 : 0;
       drawHearts(ctx, g, view, rel, font);
       drawPocket(ctx, g, view, g.pocketHeld, font);
+      // 没看的立绘画在前景之后，Feed 里小孩不会被袖子挡住；红包仍压在最上面
+      drawMomAway(ctx, g, view);
       drawPlayEnvelope(ctx, g, view, rel, font, ui.drag);
       drawHand(ctx, g, view, ui.pushT);
       drawFlyingEnvelope(ctx, g, font);
@@ -1224,6 +1333,7 @@ export function drawScene(ctx, app, game, ui) {
           { size: copy.mom.size, minX: copy.mom.minX, maxX: copy.mom.maxX, tailX: copy.mom.tailX, tail: copy.tail, fill: '#FFD9D0' });
       }
     } else {
+      drawMomAway(ctx, g, view);
       drawPocket(ctx, g, view, false, font);
       drawBanner(ctx, g, view, font, display);
     }
@@ -1238,9 +1348,14 @@ export function drawScene(ctx, app, game, ui) {
   if (g.mode !== 'result') drawHud(ctx, g, view, font, display);
   if (g.mode === 'select') drawCredit(ctx, view, font);
   if (g.hint && g.mode === 'play' && g.phase !== 'tussle') {
-    const copy = view.copy || layoutPlayCopy(ctx, g, view, font, display);
+    const copy = view.copy || layoutPlayCopy(ctx, g, view, font, display, view.envTop);
     const hint = copy.hint;
-    const k = backOut(Math.min(1, g.hint.t / 0.25));
+    let k = backOut(Math.min(1, g.hint.t / 0.25));
+    // 弹出放大时也不压到红包上沿
+    if (view.envTop && hint.h > 0) {
+      const room = view.envTop - 16 - hint.top;
+      k = Math.min(k, Math.max(1, room / hint.h));
+    }
     ctx.save();
     ctx.translate(hint.x, hint.y);
     ctx.scale(k, k);
@@ -1298,12 +1413,12 @@ function drawTussle(ctx, g, view, display) {
   const copy = view.copy;
   const speechBottom = (copy && copy.speechBottom) || (view.box.top + 114);
   const heartsBottom = Math.max(speechBottom + 4, view.heartsMin || 0) + 40;
-  // 下巴大约在立绘上沿往下三成，推搡字从这儿落到胸前，不挡眼睛，也不压气泡和金额
-  const chin = view.relTop + view.relH * 0.30;
-  const tagTop = view.handsY + 62;
+  const envTop = view.tussleEnvTop || tussleHighestEnvelopeTop(g, view);
   const blockH = 118;
-  let top = Math.max(heartsBottom + 8, chin + 4);
-  if (top + blockH > tagTop) top = Math.max(heartsBottom + 4, tagTop - blockH);
+  // 整块放在红包上沿之上、耐心心形之下；按彩蛋里红包最高位置留空
+  let top = envTop - 12 - blockH;
+  if (top < heartsBottom + 8) top = heartsBottom + 8;
+  if (top + blockH > envTop - 8) top = envTop - 8 - blockH;
   const y = top + 24;
   const pulse = 1 + 0.06 * Math.sin(g.pt * 18);
   ctx.save();

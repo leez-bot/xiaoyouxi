@@ -69,7 +69,7 @@ function handleEvents(view) {
     const ev = events[i];
     if (ev.type === 'sfx') playSfx(ev.name);
     else if (ev.type === 'vibrate') host.vibrate();
-    else if ((ev.type === 'fx' || ev.type === 'manners') && view) spawnFx(Object.assign({ kind: ev.kind || 'manners' }, ev), view);
+    else if ((ev.type === 'fx' || ev.type === 'manners') && view) spawnFx(Object.assign({ kind: ev.kind || 'manners' }, ev), view, game.state);
     else if (ev.type === 'roundEnd') host.store.meet(ev.result.rel);
     else if (ev.type === 'final') host.store.recordBest(ev.final.score);
     else if (ev.type === 'restart') resetFx();

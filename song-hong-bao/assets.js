@@ -29,7 +29,7 @@ export function image(name) {
 }
 
 const FIRST = ['bg-hallway', 'mom-watch', 'mom-collect'];
-const REST = ['bg-livingroom', 'mom-chat', 'mom-like', 'hand-push', 'pocket-closed', 'pocket-open'];
+const REST = ['bg-livingroom', 'mom-chat', 'mom-away', 'mom-like', 'hand-push', 'pocket-closed', 'pocket-open'];
 
 function src(name) {
   return 'assets/' + name + (name.indexOf('bg-') === 0 ? '.jpg' : '.png');

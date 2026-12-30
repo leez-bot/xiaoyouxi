@@ -468,7 +468,7 @@ export function createGame(options) {
       return nextOffer(false);
     }
     addManners(10);
-    emit('fx', { kind: 'perfect' });
+    emit('fx', { kind: 'perfect', tussleWin: true });
     emit('sfx', { name: 'perfect' });
     if (!raise()) nextOffer(false);
     say('这孩子劲儿真大！再加点！', 1.3);
@@ -528,7 +528,7 @@ export function createGame(options) {
     if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.4; momReact(MOM_LINES.turnAway); }
     else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between([2, 3], rng); momReact(MOM_LINES.away); }
     else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.4; momReact(MOM_LINES.lookBack); }
-    else { m.phase = 'watch'; m.dur = between([3, 5], rng); m.flash = 0.85; }
+    else { m.phase = 'watch'; m.dur = between([3, 5], rng); momReact(MOM_LINES.watch); }
     if (m.phase === 'turnAway' || m.phase === 'turnBack') emit('sfx', { name: 'tell' });
     if (turnedBefore && !momWatching() && g.round === 1) hint('妈没看！', 'momAway');
   }
