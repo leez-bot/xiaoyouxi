@@ -410,23 +410,44 @@ function layoutPlayCopy(ctx, g, view, font, display, envTop) {
   }
   let speechBottom = speechTop;
   const slots = { mom: null, rel: null, hint: null };
+  const awayImg = view.momAwayPending ? image('mom-away') : null;
+  const away = awayImg ? momAwayPlace(view, awayImg) : null;
+  const momTail = away ? away.headX : view.momX + 24;
   if (mom && rel && !stacked) {
     const rowH = Math.max(mom.h, rel.h);
-    slots.mom = {
-      x: b.left + mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
-      tailX: view.momX + 24, minX: b.left, maxX: b.left + mom.w,
-    };
-    slots.rel = {
-      x: b.right - rel.w / 2, y: speechTop + rel.h, maxW: relMax, size: rel.size,
-      tailX: view.cx + 10, minX: b.right - rel.w, maxX: b.right,
-    };
+    if (away) {
+      slots.mom = {
+        x: b.right - mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
+        tailX: momTail, minX: b.right - mom.w, maxX: b.right,
+      };
+      slots.rel = {
+        x: b.left + rel.w / 2, y: speechTop + rel.h, maxW: relMax, size: rel.size,
+        tailX: view.cx + 10, minX: b.left, maxX: b.left + rel.w,
+      };
+    } else {
+      slots.mom = {
+        x: b.left + mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
+        tailX: momTail, minX: b.left, maxX: b.left + mom.w,
+      };
+      slots.rel = {
+        x: b.right - rel.w / 2, y: speechTop + rel.h, maxW: relMax, size: rel.size,
+        tailX: view.cx + 10, minX: b.right - rel.w, maxX: b.right,
+      };
+    }
     speechBottom = speechTop + rowH + tail;
   } else {
     if (mom) {
-      slots.mom = {
-        x: b.left + mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
-        tailX: view.momX + 24, minX: b.left, maxX: b.right,
-      };
+      if (away) {
+        slots.mom = {
+          x: b.right - mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
+          tailX: momTail, minX: b.left, maxX: b.right,
+        };
+      } else {
+        slots.mom = {
+          x: b.left + mom.w / 2, y: speechTop + mom.h, maxW: momMax, size: mom.size,
+          tailX: momTail, minX: b.left, maxX: b.right,
+        };
+      }
       speechBottom = speechTop + mom.h + tail;
     }
     if (rel) {
@@ -435,6 +456,9 @@ function layoutPlayCopy(ctx, g, view, font, display, envTop) {
         x: Math.min(b.right - rel.w / 2, view.cx + 20 + rel.w / 2), y: relTop + rel.h, maxW: relMax, size: rel.size,
         tailX: view.cx + 10, minX: b.left, maxX: b.right,
       };
+      if (away && mom) {
+        slots.rel.x = Math.max(b.left + rel.w / 2, view.cx - 20 - rel.w / 2);
+      }
       speechBottom = relTop + rel.h + tail;
     }
   }
@@ -768,30 +792,44 @@ function drawMom(ctx, g, view, final) {
 }
 
 // 没看时妈妈侧过身把红包塞给旁边的小孩。高度尽量和看着时一致，Feed 前景才挡不住两人的头。
+// 没看时妈妈和小孩整组站在亲戚右侧，左边的兜和中间的红包让出来。
+function momAwayPlace(view, img) {
+  const aspect = img.width / img.height;
+  const feet = view.momTop + view.momH;
+  let h = view.momH;
+  const right = view.visRight - 8;
+  // 主红包大约在画面中线两侧，右侧空位从红包右边开始
+  const envRight = view.cx + 86;
+  const room = Math.max(120, right - envRight - 6);
+  let w = aspect * h;
+  if (w > room) {
+    w = room;
+    h = w / aspect;
+  }
+  const left = right - w;
+  return {
+    left: left, w: w, h: h, feet: feet, cx: left + w / 2,
+    // 妈妈的头在这张图的左侧，大约 0.33 宽
+    headX: left + w * 0.33,
+  };
+}
+
 function drawMomAway(ctx, g, view) {
   if (!view.momAwayPending) return;
   const img = image('mom-away');
   if (!img) return;
   const flash = g.mom.flash > 0 ? g.mom.flash / 0.85 : 0;
   const glare = fx.glare > 0 ? 1 + 0.12 * Math.sin(fx.glare / 0.6 * Math.PI) : 1;
-  const feet = view.momTop + view.momH;
-  let h = view.momH * glare * (1 + 0.08 * flash);
-  const left = Math.max(view.visLeft + 2, 0);
-  const pocketTop = view.pocket.y + view.pocket.h * 0.45 - 760 * 0.65;
-  // 小孩头顶大约在贴图 72/640 处，至少露出前景上沿
-  const minH = Math.max(220, (feet - pocketTop + 18) / 0.86);
-  if (h < minH) h = Math.min(view.momH, minH);
+  const place = momAwayPlace(view, img);
+  let h = place.h * glare * (1 + 0.08 * flash);
   let w = img.width / img.height * h;
-  let cx = left + w / 2;
-  const faceX = left + w * 0.76;
-  const envLeft = view.cx - 68;
-  if (faceX > envLeft && h > minH) {
-    const room = Math.max(160, envLeft - left);
-    const shrunk = room / (img.width / img.height);
-    h = Math.max(minH, Math.min(h, shrunk));
-    w = img.width / img.height * h;
-    cx = left + w / 2;
-  }
+  const right = place.left + place.w;
+  const left = right - w;
+  const cx = left + w / 2;
+  const feet = place.feet;
+  view.momAwayHeadX = left + w * 0.33;
+  view.momAwayLeft = left;
+  view.momAwayRight = right;
   ctx.save();
   if (flash > 0) {
     ctx.fillStyle = 'rgba(123,200,108,' + (0.22 * flash) + ')';
