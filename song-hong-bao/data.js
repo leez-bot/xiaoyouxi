@@ -1,8 +1,13 @@
 // 亲戚池、流派参数和台词。数值依据制作人设计稿 v3 第 4.4～4.7 节。
 
 export const LADDER = [50, 100, 200, 500, 888, 1888];
-export const NORMAL_MAX = 4;
-export const ELDER_MAX = 5;
+// 每轮的起手/封顶档位（LADDER 下标）、出招窗口倍率，以及妈妈「看着」「没看」的时长。
+// 一轮比一轮严，红包也一轮比一轮厚。
+export const ROUND_RULES = [
+  { start: 1, max: 3, window: 1, watch: [3, 4], away: [2.5, 3.5] },
+  { start: 2, max: 4, window: 0.82, watch: [3.5, 5], away: [1.8, 2.5] },
+  { start: 3, max: 5, window: 0.72, watch: [4, 5.5], away: [1.3, 1.8] },
+];
 
 export const ROUND_TIME = 15;
 export const HEART_DECAY = 5;
@@ -26,12 +31,12 @@ export const FACTIONS = {
     window: 0.75, perfect: 0.3, giveup: 0.8, offer: [1.0, 1.7], windup: [0.45, 0.6], fakeThrust: 0.3, fakeRaise: 0.3,
   },
   taiji: {
-    name: '太极派', start: 3, hearts: Infinity, raise: [1, 0], step: 1,
-    window: 0.55, perfect: 0.22, giveup: 0, offer: [0.9, 1.5], windup: [0.4, 0.5], elder: true, sneak: true, double: 0.5,
+    name: '太极派', start: 3, hearts: 3, raise: [1, 0.65], step: 1,
+    window: 0.55, perfect: 0.22, giveup: 0.7, offer: [0.9, 1.5], windup: [0.4, 0.5], elder: true, sneak: true, double: 0.5,
   },
   hutu: {
-    name: '装糊涂派', start: 3, hearts: Infinity, raise: [0.7, 0.35], step: 1,
-    window: 0.6, perfect: 0.24, giveup: 0, offer: [1.0, 1.6], windup: [0.4, 0.55], elder: true, cupEar: 0.35, doze: true,
+    name: '装糊涂派', start: 3, hearts: 3, raise: [0.85, 0.55], step: 1,
+    window: 0.6, perfect: 0.24, giveup: 0.7, offer: [1.0, 1.6], windup: [0.4, 0.55], elder: true, cupEar: 0.35, doze: true,
   },
 };
 

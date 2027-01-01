@@ -2,7 +2,7 @@
 // 判定只看点下那一刻的状态，不按点击次数、频率或间隔计分。
 
 import {
-  LADDER, NORMAL_MAX, ELDER_MAX, ROUND_TIME, HEART_DECAY, START_MANNERS,
+  LADDER, ROUND_RULES, ROUND_TIME, HEART_DECAY, START_MANNERS,
   FACTIONS, RELATIVES, REL_BY_KEY, LINES, MOM_LINES, TIERS,
 } from './data.js';
 
@@ -130,7 +130,7 @@ export function createGame(options) {
   }
 
   function maxIdx() {
-    return g.f.elder ? ELDER_MAX : NORMAL_MAX;
+    return ROUND_RULES[g.round].max;
   }
 
   function amount() {
@@ -176,13 +176,13 @@ export function createGame(options) {
     if (!key) return false;
     g.rel = REL_BY_KEY[key];
     const base = FACTIONS[g.rel.faction];
-    const scale = g.round === 1 ? 0.85 : 1;
-    g.f = Object.assign({}, base, { window: base.window * scale, perfect: base.perfect * scale });
+    const rule = ROUND_RULES[g.round];
+    g.f = Object.assign({}, base, { window: base.window * rule.window, perfect: base.perfect * rule.window });
     g.mode = 'play';
     g.modeT = 0;
     g.hearts = g.f.hearts;
     g.maxHearts = g.f.hearts;
-    g.idx = g.f.start;
+    g.idx = rule.start;
     g.pushes = 0;
     g.manners = START_MANNERS;
     g.time = 0;
@@ -198,7 +198,7 @@ export function createGame(options) {
     g.dozeAt = g.f.doze ? 2.5 + rng() * 3 : 0;
     g.phoneDone = g.f.elder || rng() > 0.35;
     g.phoneAt = 4 + rng() * 5;
-    g.mom = g.round === 0 ? { phase: 'watch', t: 0, dur: 999, flash: 0 } : { phase: 'watch', t: 0, dur: between([3, 5], rng), flash: 0 };
+    g.mom = { phase: 'watch', t: 0, dur: between(rule.watch, rng), flash: 0 };
     momReact(MOM_LINES.watch);
     setPhase('enter', ENTER_TIME);
     emit('sfx', { name: 'gong' });
@@ -243,7 +243,6 @@ export function createGame(options) {
   }
 
   function startGiveup() {
-    if (g.f.elder) return nextOffer(false);
     setPhase('giveup', g.f.giveup);
     say(g.rel.faction === 'haoshuang' ? LINES.giveupHaoshuang : pick(LINES.giveup, rng), g.f.giveup + 0.4);
     emit('sfx', { name: 'heart' });
@@ -356,11 +355,7 @@ export function createGame(options) {
       if (g.tussleTaps % 3 === 0) emit('fx', { kind: 'push' });
       return true;
     }
-    if (ph === 'cupEar') {
-      emit('sfx', { name: 'push' });
-      forced('装听不见', LINES.misheard);
-      return true;
-    }
+    if (ph === 'cupEar') return missElder(LINES.misheard);
     if (ph === 'thrust') {
       const center = g.pdur / 2;
       const perfect = Math.abs(g.pt - center) <= g.f.perfect / 2;
@@ -440,10 +435,20 @@ export function createGame(options) {
     return true;
   }
 
-  function wakeEarly() {
-    emit('sfx', { name: 'push' });
-    forced('被叫醒', LINES.wakeEarly);
+  // 长辈打盹或装听不见时点错：扣一颗耐心，不给钱
+  function missElder(line) {
+    emit('sfx', { name: 'whiff' });
+    emit('fx', { kind: 'whiff' });
+    loseHeart();
+    addManners(-5);
+    say(line, 0.9);
+    if (g.hearts <= 0) startGiveup();
+    else nextOffer(false);
     return true;
+  }
+
+  function wakeEarly() {
+    return missElder(LINES.wakeEarly);
   }
 
   // 打盹时点任何地方都会叫醒他
@@ -523,14 +528,13 @@ export function createGame(options) {
     m.t += dt;
     if (m.t < m.dur) return;
     const turnedBefore = momWatching();
-    if (g.round === 0 && m.phase === 'watch') { m.t = 0; return; }
     m.t = 0;
     if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.4; momReact(MOM_LINES.turnAway); }
-    else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between([2, 3], rng); momReact(MOM_LINES.away); }
+    else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between(ROUND_RULES[g.round].away, rng); momReact(MOM_LINES.away); }
     else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.4; momReact(MOM_LINES.lookBack); }
-    else { m.phase = 'watch'; m.dur = between([3, 5], rng); momReact(MOM_LINES.watch); }
+    else { m.phase = 'watch'; m.dur = between(ROUND_RULES[g.round].watch, rng); momReact(MOM_LINES.watch); }
     if (m.phase === 'turnAway' || m.phase === 'turnBack') emit('sfx', { name: 'tell' });
-    if (turnedBefore && !momWatching() && g.round === 1) hint('妈没看！', 'momAway');
+    if (turnedBefore && !momWatching()) hint('妈没看！', 'momAway');
   }
 
   function tickPlay(dt) {
@@ -548,7 +552,7 @@ export function createGame(options) {
       g.time += dt;
       tickMom(dt);
       if (g.time >= ROUND_TIME) {
-        if (g.f.elder) return forced('开饭了', LINES.timeout);
+        // 到点亲戚收手离开，长辈也不再白送
         return startLeave(LINES.timeout);
       }
       if (isFinite(g.hearts) && g.time >= g.decayAt) {

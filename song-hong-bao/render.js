@@ -2,7 +2,7 @@
 // 只用标准 Canvas 2D；不每帧建渐变、不用 shadowBlur、clip、filter。
 
 import { image } from './assets.js';
-import { LADDER, REL_BY_KEY, FACTIONS } from './data.js';
+import { LADDER, REL_BY_KEY, FACTIONS, ROUND_RULES } from './data.js';
 
 const MIN_HIT = 88;
 const RED = '#C8102E';
@@ -722,11 +722,6 @@ function drawApproachRing(ctx, g, x, y, s) {
 function drawHearts(ctx, g, view, rel, font) {
   if (g.phase === 'leave' || g.phase === 'gone' || g.phase === 'settle') return;
   const y = Math.max(view.box.top + 112, rel.top - 30, view.heartsMin || 0);
-  if (!isFinite(g.maxHearts)) {
-    // 和亲戚的气泡在同一高度，气泡在时让开
-    if (!g.bubble) text(ctx, '长辈耐心用不完，红包推不掉', view.cx, y + 14, 26, CREAM, font, { stroke: INK, strokeWidth: 6 });
-    return;
-  }
   const s = 34;
   const gap = 42;
   const x0 = view.cx - (g.maxHearts - 1) * gap / 2;
@@ -841,38 +836,6 @@ function drawMomAway(ctx, g, view) {
   ctx.restore();
 }
 
-function drawMomEye(ctx, x, y, open, font, flash) {
-  const pulse = flash > 0 ? 1 + 0.08 * Math.sin((1 - flash) * Math.PI) : 1;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(pulse, pulse);
-  ctx.fillStyle = open ? 'rgba(140,28,24,0.92)' : 'rgba(28,78,36,0.92)';
-  rr(ctx, -86, -30, 172, 60, 28);
-  ctx.fill();
-  ctx.save();
-  ctx.translate(-36, 0);
-  if (open) {
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 22, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.arc(0, 0, 8, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(-18, -2);
-    ctx.quadraticCurveTo(0, 10, 18, -2);
-    ctx.stroke();
-  }
-  ctx.restore();
-  text(ctx, open ? '妈在看' : '妈没看', 22, 1, 26, open ? '#FFD2C8' : '#C8F0B4', font);
-  ctx.restore();
-}
-
 // ---------------- 你的手和兜 ----------------
 // 第一人称的袖子和外套要一直延伸到屏幕边：贴图贴着可见区边缘放，
 // 动画把它拉离边缘时，用最外一条像素拉伸补上（只补袖子那一截）
@@ -914,7 +877,7 @@ function drawPocket(ctx, g, view, held, font) {
     ctx.restore();
   }
   if (g.mode === 'play' && g.phase !== 'settle' && g.phase !== 'gone') {
-    const cue = held ? '兜已撑开' : view.pocketCue ? (view.detail ? '拖进来' : '点这里收') : (view.detail ? '兜 · 可拖可点' : '兜 · 点这里收');
+    const cue = held ? '兜已开' : view.pocketCue ? (view.detail ? '拖进来' : '点这里') : '兜';
     text(ctx, cue, p.x + p.w * 0.5, p.y + p.h - 36, 24, view.pocketCue ? BRIGHT_GOLD : CREAM, font, { stroke: INK, strokeWidth: 5 });
   }
 }
@@ -977,7 +940,6 @@ function drawHud(ctx, g, view, font, display) {
   if (g.mode === 'play') {
     const tt = g.time;
     text(ctx, tt.toFixed(1) + '″', view.cx, y + 2, 44, tt >= 10 ? '#FF6B5B' : CREAM, display, { stroke: INK, strokeWidth: 8 });
-    drawMomEye(ctx, b.right - 92, y, g.mom.phase === 'watch' || g.mom.phase === 'turnAway', font, g.mom.flash || 0);
     const by = y + 56;
     const bw = Math.min(220, view.bw * 0.5);
     const bx = view.cx - bw / 2 + 20;
@@ -993,10 +955,11 @@ function drawHud(ctx, g, view, font, display) {
 }
 
 // ---------------- 选人 ----------------
-function drawPlaque(ctx, rel, cx, y, font, display) {
+function drawPlaque(ctx, rel, cx, y, font, display, round) {
   const f = FACTIONS[rel.faction];
+  const rule = ROUND_RULES[round];
   const w = 132;
-  const h = 100;
+  const h = 112;
   ctx.fillStyle = INK;
   rr(ctx, cx - w / 2 - 4, y - 4, w + 8, h + 8, 16);
   ctx.fill();
@@ -1008,21 +971,16 @@ function drawPlaque(ctx, rel, cx, y, font, display) {
   rr(ctx, cx - w / 2 + 6, y + 6, w - 12, h - 12, 9);
   ctx.stroke();
   text(ctx, rel.name, cx, y + 32, 36, CREAM, display);
-  const thick = f.start >= 3 ? 3 : f.start >= 2 ? 2 : 1;
-  for (let i = 0; i < thick; i++) {
-    ctx.fillStyle = INK;
-    ctx.fillRect(cx - 52 + i * 9 - 2, y + 58 - i * 3 - 2, 20, 26);
-    ctx.fillStyle = RED;
-    ctx.fillRect(cx - 52 + i * 9, y + 58 - i * 3, 16, 22);
-  }
-  if (isFinite(f.hearts)) {
-    heart(ctx, cx + 8, y + 60, 22);
-    ctx.fillStyle = '#E8323C';
-    ctx.fill();
-    text(ctx, '耐心' + f.hearts, cx + 36, y + 72, 20, CREAM, font);
-  } else {
-    text(ctx, '推不掉', cx + 26, y + 72, 22, BRIGHT_GOLD, font);
-  }
+  // 牌子窄，起手金额和耐心分两行放，避免挤在一起
+  text(ctx, '¥' + LADDER[rule.start] + '起', cx, y + 64, 20, BRIGHT_GOLD, font);
+  const pt = '耐心' + f.hearts;
+  ctx.font = '18px ' + font;
+  const pw = ctx.measureText(pt).width;
+  const px = cx - (pw + 22) / 2 + 20;
+  heart(ctx, px - 13, y + 80, 18);
+  ctx.fillStyle = '#E8323C';
+  ctx.fill();
+  text(ctx, pt, px + 4, y + 90, 18, CREAM, font, { align: 'left' });
 }
 
 function drawSelect(ctx, g, view, font, display) {
@@ -1048,7 +1006,7 @@ function drawSelect(ctx, g, view, font, display) {
     ctx.save();
     ctx.globalAlpha = enter;
     if (img) drawImageFit(ctx, img, s.cx, top, h, false);
-    drawEnvelope(ctx, s.cx, top + h * rel.anchor, 0.55 + 0.08 * Math.max(0, FACTIONS[rel.faction].start - 1), 1, font, Math.sin(t * 4 + i) * 0.08);
+    drawEnvelope(ctx, s.cx, top + h * rel.anchor, 0.55 + 0.08 * Math.max(0, ROUND_RULES[g.round].start - 1), 1, font, Math.sin(t * 4 + i) * 0.08);
     ctx.restore();
   });
   // 牌子是点击目标，最后画，不能被前排亲戚挡住
@@ -1056,7 +1014,7 @@ function drawSelect(ctx, g, view, font, display) {
     const s = slots[i];
     ctx.save();
     ctx.globalAlpha = ease(Math.min(1, (t - i * 0.08) / 0.5));
-    drawPlaque(ctx, REL_BY_KEY[g.candidates[i]], s.cx, s.y + s.h - 104, font, display);
+    drawPlaque(ctx, REL_BY_KEY[g.candidates[i]], s.cx, s.y + s.h - 112, font, display, g.round);
     ctx.restore();
   });
 }
@@ -1122,10 +1080,9 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.fillStyle = 'rgba(40,16,10,0.55)';
   ctx.fillRect(-400, -400, app.W + 800, app.H + 800);
 
+  // 白卡：印章、三轮表格、到手公式
   const cardTop = b.top + 6;
-  ctx.font = '18px ' + font;
-  const tipLines = wrap(ctx, f.tip || '', view.bw - 28).slice(0, 2);
-  const cardH = 404 + Math.max(0, tipLines.length - 1) * 22;
+  const cardH = 440;
   const k = backOut(Math.min(1, t / 0.45));
   ctx.save();
   ctx.translate(view.cx, cardTop + cardH / 2);
@@ -1150,53 +1107,78 @@ function drawResult(ctx, g, view, app, font, display) {
   ctx.stroke();
   text(ctx, f.tier.title, 0, 2, 44, RED, display);
   ctx.restore();
-  text(ctx, '三轮共收到 ' + f.received + ' 元红包', view.cx, cardTop + 100, 26, INK, font, { weight: 'bold' });
+
+  // 表格：亲戚 | 金额 | 推次 | 礼数
+  const tl = b.left + 22;
+  const tr = b.right - 22;
+  const cols = [tl + (tr - tl) * 0.14, tl + (tr - tl) * 0.42, tl + (tr - tl) * 0.66, tl + (tr - tl) * 0.88];
+  const headY = cardTop + 108;
+  const rowH = 46;
+  ['亲戚', '金额', '推次', '礼数'].forEach(function (h, i) {
+    text(ctx, h, cols[i], headY, 22, '#8A6A55', font);
+  });
+  ctx.strokeStyle = 'rgba(120,80,50,0.35)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= g.results.length; i++) {
+    const y = headY + 22 + i * rowH;
+    ctx.beginPath();
+    ctx.moveTo(tl, y);
+    ctx.lineTo(tr, y);
+    ctx.stroke();
+  }
   g.results.forEach(function (r, i) {
-    const y = cardTop + 132 + i * 54;
+    const y = headY + 22 + i * rowH + rowH / 2 + 1;
     const rel = REL_BY_KEY[r.rel];
-    text(ctx, rel.name, b.left + 16, y, 24, INK, display, { align: 'left' });
-    text(ctx, r.yuan > 0 ? r.yuan + ' 元 · ' + r.label : '没收到 · ' + r.label, b.left + 84, y, 20, r.yuan > 0 ? RED : '#8A7A70', font, { align: 'left', weight: 'bold' });
-    const watch = r.yuan > 0 ? ('收下时' + (r.watched ? '妈在看' : '妈没看')) : '没有收下';
-    text(ctx, '推了 ' + r.pushes + ' 次 · ' + watch + ' · 礼数 ' + r.manners, b.left + 16, y + 24, 20, '#6B5040', font, { align: 'left' });
+    text(ctx, rel.name, cols[0], y, 28, INK, display);
+    text(ctx, '¥' + r.yuan, cols[1], y, 28, r.yuan > 0 ? RED : '#9A8A80', display);
+    text(ctx, r.pushes + '次', cols[2], y, 24, INK, font);
+    text(ctx, String(r.manners), cols[3], y, 26, INK, font);
   });
+
+  // 公式：到手 = 总金额 × 留存率
   const keepPct = Math.round(f.keepRate * 100);
-  text(ctx, '平均礼数 ' + f.manners + '，这局留下 ' + keepPct + '%', view.cx, cardTop + 300, 22, INK, font);
-  text(ctx, '90 全留，70 留两成，40 留一成', view.cx, cardTop + 326, 18, '#6B5040', font);
-  text(ctx, '上交 ' + f.handed + ' 元 · 到手 ' + f.kept + ' 元', view.cx, cardTop + 354, 24, RED, font, { weight: 'bold' });
-  tipLines.forEach(function (l, i) {
-    text(ctx, l, view.cx, cardTop + 382 + i * 22, 18, RED, font);
-  });
+  const fy = headY + 22 + g.results.length * rowH + 52;
+  const left = '¥' + f.received + ' × ' + keepPct + '% = ';
+  const right = '¥' + f.kept;
+  ctx.font = '26px ' + font;
+  const lw = ctx.measureText('到手 = ').width;
+  ctx.font = '30px ' + display;
+  const mw = ctx.measureText(left).width;
+  ctx.font = '52px ' + display;
+  const rw = ctx.measureText(right).width;
+  let x = view.cx - (lw + mw + rw) / 2;
+  text(ctx, '到手 = ', x, fy, 26, INK, font, { align: 'left' });
+  x += lw;
+  text(ctx, left, x, fy, 30, INK, display, { align: 'left' });
+  x += mw;
+  text(ctx, right, x, fy + 2, 52, RED, display, { align: 'left' });
+  text(ctx, '上交 ¥' + f.handed + ' · 均礼数 ' + f.manners, view.cx, fy + 52, 24, INK, font);
+  text(ctx, '90全留 · 70留20% · 40留10%', view.cx, fy + 86, 20, '#8A6A55', font);
   ctx.restore();
   text(ctx, '背景音乐 Happy New Years · Alex McCulloch · CC0', 708, 1528, 16, 'rgba(255,241,214,0.9)', font, { align: 'right', stroke: INK, strokeWidth: 4 });
 
-  // 第二拍：妈妈来收红包。整块落在结算板下面，气泡不压提示句。
+  // 第二拍：妈妈、一句气泡、到手金额
   const m = Math.max(0, Math.min(1, (t - 1.3) / 0.5));
   if (m <= 0) return;
-  const bandTop = cardTop + cardH + 16;
+  const bandTop = cardTop + cardH + 18;
   const bandBottom = view.again.y - 16;
   const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
-  const momBubble = measureBubble(ctx, line, view.bw - 150, 26, font);
-  const bubbleBottom = bandTop + momBubble.h;
-  const rowsTop = bubbleBottom + 28;
-  const rowGap = Math.min(40, Math.max(32, (bandBottom - rowsTop - 36) / 2));
   const img = image(f.keepRate >= 1 ? 'mom-like' : 'mom-collect');
-  const momH = Math.min(220, Math.max(120, bandBottom - bandTop));
+  const momH = Math.min(240, Math.max(120, bandBottom - bandTop));
   ctx.save();
   ctx.globalAlpha = m;
-  if (img) drawImageFit(ctx, img, b.left + 36 - (1 - ease(m)) * 80, bandTop, momH, false);
-  bubble(ctx, line, b.left + 250, bubbleBottom, view.bw - 150, font, { size: 26, minX: b.left + 96, maxX: b.right, tailX: b.left + 108 });
-  const nx = b.left + 128;
-  const rows = [['收到', f.received + ' 元', CREAM, 28], ['上交', f.handed + ' 元', '#FFB4A0', 28], ['到手', f.kept + ' 元', BRIGHT_GOLD, 36]];
-  rows.forEach(function (row, i) {
-    const y = rowsTop + i * rowGap + (i === 2 ? 4 : 0);
-    const show = Math.max(0, Math.min(1, (t - 1.6 - i * 0.28) / 0.22));
-    if (show <= 0) return;
+  if (img) drawImageFit(ctx, img, b.left + 30 - (1 - ease(m)) * 80, bandBottom - momH, momH, false);
+  const bx = b.left + 150;
+  bubble(ctx, line, bx + (b.right - bx) / 2, bandTop + 64, b.right - bx - 8, font, { size: 26, minX: bx, maxX: b.right - 4, tailX: bx + 30 });
+  const show = Math.max(0, Math.min(1, (t - 1.7) / 0.25));
+  if (show > 0) {
     ctx.save();
     ctx.globalAlpha = m * show;
-    text(ctx, row[0], nx, y, 24, CREAM, font, { align: 'left', stroke: INK, strokeWidth: 6 });
-    text(ctx, row[1], nx + 64, y, row[3], row[2], display, { align: 'left', stroke: INK, strokeWidth: 7 });
+    const cy = bandTop + 64 + (bandBottom - bandTop - 64) / 2 + 10;
+    text(ctx, '到手', bx + (b.right - bx) / 2 - 70, cy, 30, CREAM, font, { stroke: INK, strokeWidth: 6 });
+    text(ctx, '¥' + f.kept, bx + (b.right - bx) / 2 + 10, cy + 2, 60, BRIGHT_GOLD, display, { align: 'left', stroke: INK, strokeWidth: 8 });
     ctx.restore();
-  });
+  }
   ctx.restore();
 
   if (t > 2.4) {
@@ -1215,78 +1197,62 @@ function momWatching(g) {
   return g.mom.phase === 'watch' || g.mom.phase === 'turnAway';
 }
 
-// 当前该推、该收，还是先等。第一轮用更直白的句子，并写上妈妈和耐心怎么影响这一下。
+// 底部只给一行短指令：现在该推、该收，还是先等。
 function coachOf(g, detail, dragging) {
   const watch = momWatching(g);
-  const teach = g.round === 0 && g.firstGame;
-  let main = '看着红包';
+  let main = '等出招';
   let act = 'wait';
   const ph = g.phase;
+  const waiting = ph === 'offer' || ph === 'raise' || ph === 'pushed' || ph === 'phone';
   if (dragging) {
-    main = '拖到兜口，放手就收下';
+    main = '拖进兜放手';
     act = 'take';
   } else if (g.pocketHeld) {
-    main = watch ? '妈在看，别一边撑一边推' : '兜已撑开，塞来就进兜';
+    main = watch ? '先别撑兜' : '兜已撑开';
   } else if (ph === 'thrust') {
-    main = detail ? '金圈合上时上滑：推回去' : '金圈合上时点红包：推回去';
+    main = detail ? '上滑推！' : '点红包推！';
     act = 'push';
   } else if (ph === 'windup') {
-    main = g.fakeNext ? '先别推，看他是不是真塞' : '红包要塞到面前了，准备推';
+    main = g.fakeNext ? '假动作，别推' : '准备推';
   } else if (ph === 'fake') {
-    main = '这是假动作，先别推';
+    main = '假动作，别推';
   } else if (ph === 'giveup') {
-    main = detail ? '他要收回去了：拖进兜，或点兜' : '他要收回去了：点下面的兜';
+    main = '快收！';
     act = 'take';
   } else if (ph === 'leave') {
-    main = '点他的袖子，拽回来';
+    main = '点袖子拽回';
     act = 'grab';
-  } else if (ph === 'doze') {
-    main = '他睡着了，这时候别点';
-  } else if (ph === 'cupEar') {
-    main = '他在装听不见，这时候别推';
+  } else if (ph === 'doze' || ph === 'cupEar') {
+    main = '别点';
   } else if (ph === 'tussle') {
-    main = '连点红包，把这一下推回去';
+    main = '连点推！';
     act = 'push';
-  } else if (g.pushes >= 2 && !watch && (ph === 'offer' || ph === 'raise' || ph === 'pushed' || ph === 'phone')) {
-    main = detail ? '妈没看：把红包拖进兜' : '妈没看：点下面的兜收下';
+  } else if (waiting && (!watch || g.hearts <= 1)) {
+    main = detail ? '拖进兜收' : '点兜收';
     act = 'take';
-  } else if (g.pushes >= 2 && g.hearts <= 1 && isFinite(g.hearts)) {
-    main = detail ? '耐心快没了：拖进兜，或点兜' : '耐心快没了：点兜收下';
-    act = 'take';
-  } else if (ph === 'offer' || ph === 'raise' || ph === 'pushed' || ph === 'phone' || ph === 'enter') {
-    main = teach ? '先等。红包到面前、金圈出现再推' : '等红包塞到面前再推';
   }
-  const sub1 = !isFinite(g.hearts) ? '长辈耐心用不完，推不掉' : ('耐心剩 ' + g.hearts + ' 颗，推一次少一颗');
-  let sub2;
-  if (watch && g.pushes < 2) sub2 = '妈在看：没推够两下就收，礼数要扣';
-  else if (!watch) sub2 = '妈没看：这时候收，不扣这份礼数';
-  else sub2 = '妈在看：已推够两下，可以收';
-  return { main: main, sub1: sub1, sub2: sub2, act: act };
+  return { main: main, act: act };
 }
 
-// Feed 底栏的「进详情玩」会压住条子下沿，条子上移到按钮上方留出空隙。
+// Feed 底栏的「进详情玩」在右下角，单行条放在兜口上沿，不会压到它。
 function coachTopOf(view) {
-  let top = view.pocket.y + 8;
-  if (view.entry) top = Math.min(top, view.entry.y - 116);
+  let top = view.pocket.y + 6;
+  if (view.entry) top = Math.min(top, view.entry.y - 60);
   return top;
 }
 
 function drawCoach(ctx, g, view, font, display, dragging) {
   const coach = coachOf(g, view.detail, dragging);
   view.pocketCue = coach.act === 'take';
-  const b = view.box;
-  const w = Math.min(view.bw - 8, 420);
+  const h = 50;
+  ctx.font = '30px ' + display;
+  const w = Math.max(150, ctx.measureText(coach.main).width + 56);
   const x = view.cx - w / 2;
   const top = coachTopOf(view);
   ctx.fillStyle = 'rgba(58,31,20,0.86)';
-  rr(ctx, x, top, w, 108, 16);
+  rr(ctx, x, top, w, h, 25);
   ctx.fill();
-  if (g.round === 0 && g.firstGame) {
-    text(ctx, '第 1 轮教学', view.cx, top + 16, 18, BRIGHT_GOLD, font);
-  }
-  text(ctx, coach.main, view.cx, top + (g.round === 0 && g.firstGame ? 42 : 32), 24, coach.act === 'wait' ? CREAM : BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 5 });
-  text(ctx, coach.sub1, view.cx, top + 68, 18, CREAM, font);
-  text(ctx, coach.sub2, view.cx, top + 90, 18, CREAM, font);
+  text(ctx, coach.main, view.cx, top + h / 2 + 1, 30, coach.act === 'wait' ? CREAM : BRIGHT_GOLD, display, { stroke: INK, strokeWidth: 5 });
 }
 
 function drawCredit(ctx, view, font) {
