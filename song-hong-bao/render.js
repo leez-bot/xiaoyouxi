@@ -1156,7 +1156,7 @@ function drawResult(ctx, g, view, app, font, display) {
   x += mw;
   text(ctx, right, x, fy + 2, 52, RED, display, { align: 'left' });
   text(ctx, '上交 ¥' + f.handed + ' · 均礼数 ' + f.manners, view.cx, fy + 52, 24, INK, font);
-  text(ctx, '90全留 · 70留20% · 40留10%', view.cx, fy + 86, 20, '#8A6A55', font);
+  text(ctx, '90全留 · 80留半 · 70留3成 · 50留1成', view.cx, fy + 86, 20, '#8A6A55', font);
   ctx.restore();
   text(ctx, '背景音乐 Happy New Years · Alex McCulloch · CC0', 708, 1528, 16, 'rgba(255,241,214,0.9)', font, { align: 'right', stroke: INK, strokeWidth: 4 });
 
@@ -1164,8 +1164,8 @@ function drawResult(ctx, g, view, app, font, display) {
   const m = Math.max(0, Math.min(1, (t - 1.3) / 0.5));
   if (m <= 0) return;
   const bandTop = cardTop + cardH + 16;
-  const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
-  const img = image(f.keepRate >= 1 ? 'mom-like' : 'mom-collect');
+  const line = f.received === 0 ? '客气过头了吧' : f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
+  const img = image(f.keepRate >= 1 && f.received > 0 ? 'mom-like' : 'mom-collect');
   const momH = 210;
   const momCx = b.left + 62 - (1 - ease(m)) * 80;
   const momW = img ? img.width / img.height * momH : 90;

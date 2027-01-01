@@ -104,10 +104,12 @@ export const MOM_LINES = {
   unseen: '妈没看见，这笔不扣礼数',
 };
 
+// 结算称号与礼数留存档位一一对应（按取整后的平均礼数）
 export const TIERS = [
-  { id: 'hidden', title: '这回妈不收了' },
-  { id: 'S', title: '懂事又会收' },
-  { id: 'A', title: '红包大户' },
-  { id: 'B', title: '收了两份' },
-  { id: 'C', title: '推过头了' },
+  { id: 'keep100', title: '推拿大宗师' }, // 90+，全留
+  { id: 'keep50', title: '和妈五五开' }, // 80～89，留一半
+  { id: 'keep30', title: '虎口夺三成' }, // 70～79，留三成
+  { id: 'keep10', title: '喜提劳务费' }, // 50～69，留一成
+  { id: 'keep0', title: '过手小财神' }, // 不到 50，全上交
+  { id: 'none', title: '演得太真了' }, // 三轮一分没收到
 ];

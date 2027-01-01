@@ -493,21 +493,24 @@ export function createGame(options) {
   function computeFinal() {
     const received = g.results.reduce(function (s, r) { return s + r.yuan; }, 0);
     const score = g.results.reduce(function (s, r) { return s + r.score; }, 0);
-    const avg = g.results.reduce(function (s, r) { return s + r.manners; }, 0) / g.results.length;
+    // 先取整再分档，保证界面显示的均礼数和留存档位一致
+    const avg = Math.round(g.results.reduce(function (s, r) { return s + r.manners; }, 0) / g.results.length);
     const got = g.results.filter(function (r) { return r.yuan > 0; }).length;
-    const keepRate = avg >= 90 ? 1 : avg >= 70 ? 0.2 : avg >= 40 ? 0.1 : 0;
+    const keepRate = avg >= 90 ? 1 : avg >= 80 ? 0.5 : avg >= 70 ? 0.3 : avg >= 50 ? 0.1 : 0;
     const kept = Math.round(received * keepRate);
     const seenEarly = g.results.some(function (r) { return r.yuan > 0 && r.watched && r.pushes < 2; });
     let tip = '妈看着时，先推两次再收，礼数高了到手才多';
     if (seenEarly) tip = '下次妈看着时，先推两次再收';
-    else if (avg < 70) tip = '妈没看的时候再收，礼数少掉，到手会多';
+    else if (avg < 50) tip = '妈没看的时候再收，礼数少掉，到手会多';
     else if (avg < 90) tip = '平均礼数到 90，妈就让你全留下';
     else tip = '这回礼数够了，妈让你自己留着';
-    let tier = TIERS[4];
-    if (got === 3 && avg >= 90) tier = TIERS[0];
-    else if (got === 3 && avg >= 70) tier = TIERS[1];
-    else if (got === 3) tier = TIERS[2];
-    else if (got === 2) tier = TIERS[3];
+    let tier = TIERS[0];
+    if (received === 0) tier = TIERS[5];
+    else if (avg >= 90) tier = TIERS[0];
+    else if (avg >= 80) tier = TIERS[1];
+    else if (avg >= 70) tier = TIERS[2];
+    else if (avg >= 50) tier = TIERS[3];
+    else tier = TIERS[4];
     const best = g.results.reduce(function (b, r) { return r.yuan > b.yuan ? r : b; }, g.results[0]);
     return {
       received: received, score: score, manners: Math.round(avg), keepRate: keepRate,
