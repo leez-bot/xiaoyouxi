@@ -1163,23 +1163,27 @@ function drawResult(ctx, g, view, app, font, display) {
   // 第二拍：妈妈、一句气泡、到手金额
   const m = Math.max(0, Math.min(1, (t - 1.3) / 0.5));
   if (m <= 0) return;
-  const bandTop = cardTop + cardH + 18;
-  const bandBottom = view.again.y - 16;
+  const bandTop = cardTop + cardH + 16;
   const line = f.keepRate >= 1 ? '这回你自己留着吧' : f.keepRate <= 0 ? '没礼貌，下回不带你来了' : '妈帮你存着';
   const img = image(f.keepRate >= 1 ? 'mom-like' : 'mom-collect');
-  const momH = Math.min(240, Math.max(120, bandBottom - bandTop));
+  const momH = 210;
+  const momCx = b.left + 62 - (1 - ease(m)) * 80;
+  const momW = img ? img.width / img.height * momH : 90;
   ctx.save();
   ctx.globalAlpha = m;
-  if (img) drawImageFit(ctx, img, b.left + 30 - (1 - ease(m)) * 80, bandBottom - momH, momH, false);
-  const bx = b.left + 150;
-  bubble(ctx, line, bx + (b.right - bx) / 2, bandTop + 64, b.right - bx - 8, font, { size: 26, minX: bx, maxX: b.right - 4, tailX: bx + 30 });
+  if (img) drawImageFit(ctx, img, momCx, bandTop, momH, false);
+  const size = 26;
+  const mb = measureBubble(ctx, line, b.right - (b.left + 120), size, font);
+  const bubbleBottom = bandTop + mb.h + 8;
+  const bx = Math.max(b.left + 120, momCx + momW / 2 - 10);
+  const drawn = bubble(ctx, line, bx + mb.w / 2, bubbleBottom, b.right - bx, font, { size: size, minX: bx, maxX: b.right - 4, tailX: momCx + momW * 0.28 });
   const show = Math.max(0, Math.min(1, (t - 1.7) / 0.25));
   if (show > 0) {
     ctx.save();
     ctx.globalAlpha = m * show;
-    const cy = bandTop + 64 + (bandBottom - bandTop - 64) / 2 + 10;
-    text(ctx, '到手', bx + (b.right - bx) / 2 - 70, cy, 30, CREAM, font, { stroke: INK, strokeWidth: 6 });
-    text(ctx, '¥' + f.kept, bx + (b.right - bx) / 2 + 10, cy + 2, 60, BRIGHT_GOLD, display, { align: 'left', stroke: INK, strokeWidth: 8 });
+    const cy = drawn.bottom + 18 + 40;
+    text(ctx, '到手', drawn.left + 36, cy, 30, CREAM, font, { stroke: INK, strokeWidth: 6 });
+    text(ctx, '¥' + f.kept, drawn.left + 72, cy + 2, 60, BRIGHT_GOLD, display, { align: 'left', stroke: INK, strokeWidth: 8 });
     ctx.restore();
   }
   ctx.restore();

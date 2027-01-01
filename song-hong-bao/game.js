@@ -306,12 +306,15 @@ export function createGame(options) {
       g.takeImpact = MOM_LINES.seenCut;
       momReact(MOM_LINES.glare);
       emit('fx', { kind: 'glare' });
-    } else if (momWatching()) {
-      g.takeImpact = MOM_LINES.seenOk;
-      momSay(MOM_LINES.seenOk, 2.0);
     } else {
-      g.takeImpact = MOM_LINES.unseen;
-      momSay(MOM_LINES.unseen, 2.0);
+      if (g.pushes >= 2) addManners(10);
+      if (momWatching()) {
+        g.takeImpact = MOM_LINES.seenOk;
+        momSay(MOM_LINES.seenOk, 2.0);
+      } else {
+        g.takeImpact = MOM_LINES.unseen;
+        momSay(MOM_LINES.unseen, 2.0);
+      }
     }
     say(pick(LINES.take, rng), 1.2);
     finish('take', yuan, label);
@@ -373,7 +376,7 @@ export function createGame(options) {
         momSay(MOM_LINES.pocketOpen);
         emit('fx', { kind: 'glare' });
       }
-      addManners(perfect ? 10 : 5);
+      addManners(perfect ? 15 : 8);
       loseHeart();
       emit('sfx', { name: perfect ? 'perfect' : 'push' });
       emit('fx', { kind: perfect ? 'perfect' : 'push' });
@@ -474,7 +477,7 @@ export function createGame(options) {
       say('推不过我吧～', 1.0);
       return nextOffer(false);
     }
-    addManners(10);
+    addManners(15);
     emit('fx', { kind: 'perfect', tussleWin: true });
     emit('sfx', { name: 'perfect' });
     if (!raise()) nextOffer(false);
@@ -590,7 +593,9 @@ export function createGame(options) {
       case 'windup':
         if (g.fakeNext) { setPhase('fake', FAKE_TIME); return; }
         return startThrust();
-      case 'fake': return nextOffer(false);
+      case 'fake':
+        addManners(10);
+        return nextOffer(false);
       case 'thrust': return forced('被硬塞');
       case 'pushed':
         if (g.pending === 'raise' && raise()) { g.pending = ''; return; }
@@ -600,9 +605,12 @@ export function createGame(options) {
       case 'giveup': return startLeave('');
       case 'leave': return finish('lost', 0, '被收回去了');
       case 'sneak': return forced('被偷塞', LINES.sneak);
-      case 'cupEar': return nextOffer(false);
+      case 'cupEar':
+        addManners(10);
+        return nextOffer(false);
       case 'tussle': return endTussle();
       case 'doze':
+        addManners(10);
         say(LINES.wake, 1.4);
         if (!raise()) nextOffer(false);
         return;
