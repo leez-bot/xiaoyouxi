@@ -2,7 +2,7 @@
 // 只用标准 Canvas 2D；不每帧建渐变、不用 shadowBlur、clip、filter。
 
 import { image } from './assets.js';
-import { LADDER, REL_BY_KEY, FACTIONS, ROUND_RULES } from './data.js';
+import { LADDER, REL_BY_KEY, FACTIONS, ROUND_RULES, ROUND_TIME } from './data.js';
 
 const MIN_HIT = 88;
 const RED = '#C8102E';
@@ -88,6 +88,15 @@ function text(ctx, str, x, y, size, color, fontFamily, opts) {
   }
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
+}
+
+// 以 middle 基线绘制时，字形上下边界中心相对绘制 y 的偏移
+function glyphMid(ctx, str, size, fontFamily) {
+  ctx.font = size + 'px ' + fontFamily;
+  ctx.textBaseline = 'middle';
+  const m = ctx.measureText(str);
+  if (typeof m.actualBoundingBoxAscent !== 'number') return 0;
+  return (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2;
 }
 
 function wrap(ctx, str, maxW) {
@@ -941,8 +950,37 @@ function drawHud(ctx, g, view, font, display) {
     }
   }
   if (g.mode === 'play') {
-    const tt = g.time;
-    text(ctx, tt.toFixed(1) + '″', view.cx, y + 2, 44, tt >= 10 ? '#FF6B5B' : CREAM, display, { stroke: INK, strokeWidth: 8 });
+    // 剩余时间倒计时：跟回合时钟 g.time 走（leave / sneak / tussle 时时钟暂停，倒计时也停）
+    const left = Math.max(0, ROUND_TIME - g.time);
+    const urgent = left <= 5;
+    const col = urgent ? '#FF5A4A' : BRIGHT_GOLD;
+    // 最后 5 秒轻轻往上跳一下，幅度小，不碰旁边的回合图标和下面的礼数条
+    const hop = urgent ? -Math.abs(Math.sin(g.modeT * 7)) * 3 : 0;
+    ctx.save();
+    ctx.translate(0, hop);
+    const num = left.toFixed(1);
+    text(ctx, num, view.cx - 16, y, 52, col, display, { stroke: INK, strokeWidth: 8 });
+    // 「秒」按字形中心和数字对齐，略低于中线一点
+    const secY = y + glyphMid(ctx, num, 52, display) - glyphMid(ctx, '秒', 24, font) + 2;
+    text(ctx, '秒', view.cx + 58, secY, 24, col, font, { stroke: INK, strokeWidth: 5 });
+    // 进度条：短、细，放在数字下方，随剩余时间缩短
+    const pw = 132;
+    const ph = 9;
+    const px = view.cx - pw / 2;
+    const py = y + 31;
+    ctx.fillStyle = INK;
+    rr(ctx, px - 3, py - 3, pw + 6, ph + 6, (ph + 6) / 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(58,31,20,0.55)';
+    rr(ctx, px, py, pw, ph, ph / 2);
+    ctx.fill();
+    const frac = left / ROUND_TIME;
+    if (frac > 0) {
+      ctx.fillStyle = urgent ? '#FF5A4A' : GOLD;
+      rr(ctx, px, py, Math.max(ph, pw * frac), ph, ph / 2);
+      ctx.fill();
+    }
+    ctx.restore();
     const by = y + 56;
     const bw = Math.min(220, view.bw * 0.5);
     const bx = view.cx - bw / 2 + 20;
@@ -1182,8 +1220,12 @@ function drawResult(ctx, g, view, app, font, display) {
     ctx.save();
     ctx.globalAlpha = m * show;
     const cy = drawn.bottom + 18 + 40;
+    // 两段字号、字体不同，按各自实际字形的上下边界中心对齐到同一条水平中线
+    const amount = '¥' + f.kept;
+    const labelMid = glyphMid(ctx, '到手', 30, font);
+    const amountMid = glyphMid(ctx, amount, 60, display);
     text(ctx, '到手', drawn.left + 36, cy, 30, CREAM, font, { stroke: INK, strokeWidth: 6 });
-    text(ctx, '¥' + f.kept, drawn.left + 72, cy + 2, 60, BRIGHT_GOLD, display, { align: 'left', stroke: INK, strokeWidth: 8 });
+    text(ctx, amount, drawn.left + 72, cy + labelMid - amountMid, 60, BRIGHT_GOLD, display, { align: 'left', stroke: INK, strokeWidth: 8 });
     ctx.restore();
   }
   ctx.restore();
