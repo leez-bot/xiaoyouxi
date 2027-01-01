@@ -4,39 +4,39 @@ export const LADDER = [50, 100, 200, 500, 888, 1888];
 // 每轮的起手/封顶档位（LADDER 下标）、出招窗口倍率，以及妈妈「看着」「没看」的时长。
 // 一轮比一轮严，红包也一轮比一轮厚。
 export const ROUND_RULES = [
-  { start: 1, max: 3, window: 1, watch: [3, 4], away: [2.5, 3.5] },
-  { start: 2, max: 4, window: 0.82, watch: [3.5, 5], away: [1.8, 2.5] },
-  { start: 3, max: 5, window: 0.72, watch: [4, 5.5], away: [1.3, 1.8] },
+  { start: 1, max: 3, window: 1, watch: [3.5, 4.5], away: [3.5, 4.5] },
+  { start: 2, max: 4, window: 0.86, watch: [4.0, 5.2], away: [2.8, 3.6] },
+  { start: 3, max: 5, window: 1, watch: [4.2, 5.5], away: [2.2, 2.8] },
 ];
 
-export const ROUND_TIME = 15;
-export const HEART_DECAY = 5;
+export const ROUND_TIME = 22;
+export const HEART_DECAY = 7;
 export const START_MANNERS = 60;
 
 export const FACTIONS = {
   keqi: {
     name: '客气派', start: 1, hearts: 5, raise: [0.6, 0.3], step: 1,
-    window: 0.9, perfect: 0.36, giveup: 1.2, offer: [1.0, 1.8], windup: [0.45, 0.6],
+    window: 1.3, perfect: 0.52, giveup: 1.2, offer: [1.2, 2.0], windup: [0.7, 0.85],
   },
   laodao: {
     name: '唠叨派', start: 1, hearts: 6, raise: [0.4, 0.2], step: 1,
-    window: 0.8, perfect: 0.32, giveup: 1.0, offer: [1.8, 2.6], windup: [0.4, 0.4], chatter: true,
+    window: 1.2, perfect: 0.48, giveup: 1.0, offer: [2.0, 2.8], windup: [0.65, 0.8], chatter: true,
   },
   haoshuang: {
     name: '豪爽派', start: 2, hearts: 3, raise: [0.7, 0.4], step: 2,
-    window: 0.6, perfect: 0.24, giveup: 0.5, offer: [0.9, 1.5], windup: [0.4, 0.5],
+    window: 1.12, perfect: 0.45, giveup: 0.5, offer: [1.1, 1.7], windup: [0.65, 0.8],
   },
   yanji: {
     name: '演技派', start: 1, hearts: 4, raise: [0.5, 0.25], step: 1,
-    window: 0.75, perfect: 0.3, giveup: 0.8, offer: [1.0, 1.7], windup: [0.45, 0.6], fakeThrust: 0.3, fakeRaise: 0.3,
+    window: 1.2, perfect: 0.48, giveup: 0.8, offer: [1.2, 1.9], windup: [0.7, 0.85], fakeThrust: 0.3, fakeRaise: 0.3,
   },
   taiji: {
     name: '太极派', start: 3, hearts: 3, raise: [1, 0.65], step: 1,
-    window: 0.55, perfect: 0.22, giveup: 0.7, offer: [0.9, 1.5], windup: [0.4, 0.5], elder: true, sneak: true, double: 0.5,
+    window: 0.82, perfect: 0.33, giveup: 0.7, offer: [1.1, 1.7], windup: [0.65, 0.8], elder: true, sneak: true, double: 0.5,
   },
   hutu: {
     name: '装糊涂派', start: 3, hearts: 3, raise: [0.85, 0.55], step: 1,
-    window: 0.6, perfect: 0.24, giveup: 0.7, offer: [1.0, 1.6], windup: [0.4, 0.55], elder: true, cupEar: 0.35, doze: true,
+    window: 0.92, perfect: 0.37, giveup: 0.7, offer: [1.2, 1.8], windup: [0.65, 0.85], elder: true, cupEar: 0.35, doze: true,
   },
 };
 

@@ -24,6 +24,8 @@ const GRIP_MAX = 1.5;
 // 详情页彩蛋「推推搡搡」：第二轮起第二次推中后，2 秒内连点够数就多推出一档；一局只出一次
 const TUSSLE_TIME = 2.0;
 const TUSSLE_GOAL = 8;
+const TUSSLE_GUARD = 0.8;
+const THRUST_GRACE = 0.12;
 const GRIP_PHASES = { offer: 1, windup: 1, fake: 1, thrust: 1, pushed: 1, raise: 1 };
 
 function pick(list, rng) {
@@ -72,6 +74,7 @@ export function createGame(options) {
     tussleUsed: false,
     tussleTaps: 0,
     tussleGoal: TUSSLE_GOAL,
+    tussleGuard: 0,
     mom: { phase: 'watch', t: 0, dur: 99, flash: 0 },
     bubble: null,
     momBubble: null,
@@ -168,6 +171,7 @@ export function createGame(options) {
     g.momBubble = g.round === 0 ? { text: MOM_LINES.hurry, t: 0, dur: 2.2 } : null;
     g.pocketHeld = false;
     g.gripped = false;
+    g.tussleGuard = 0;
   }
 
   function choose(i) {
@@ -175,6 +179,7 @@ export function createGame(options) {
     const key = g.candidates[i];
     if (!key) return false;
     g.rel = REL_BY_KEY[key];
+    g.tussleGuard = 0;
     const base = FACTIONS[g.rel.faction];
     const rule = ROUND_RULES[g.round];
     g.f = Object.assign({}, base, { window: base.window * rule.window, perfect: base.perfect * rule.window });
@@ -235,7 +240,7 @@ export function createGame(options) {
   }
 
   function startThrust() {
-    setPhase('thrust', g.f.window);
+    setPhase('thrust', g.f.window + THRUST_GRACE);
     if (g.firstGame && !g.taught.push) {
       g.slowmo = 0.5;
       hint('推！', 'push');
@@ -347,25 +352,21 @@ export function createGame(options) {
   function push() {
     if (g.mode !== 'play' || g.resume > 0) return false;
     const ph = g.phase;
+    if (g.tussleGuard > 0 && ph !== 'thrust' && ph !== 'tussle') return false;
     if (ph === 'enter' || ph === 'settle' || ph === 'gone' || ph === 'sneak' || ph === 'leave') return false;
     if (ph === 'doze') return wakeEarly();
     if (ph === 'tussle') {
       g.tussleTaps++;
       emit('sfx', { name: 'push' });
       if (g.tussleTaps % 3 === 0) emit('fx', { kind: 'push' });
+      if (g.tussleTaps >= TUSSLE_GOAL) endTussle();
       return true;
     }
     if (ph === 'cupEar') return missElder(LINES.misheard);
     if (ph === 'thrust') {
-      const center = g.pdur / 2;
+      const center = g.f.window / 2;
       const perfect = Math.abs(g.pt - center) <= g.f.perfect / 2;
       g.slowmo = 1;
-      if (g.f.sneak && !perfect) {
-        setPhase('sneak', SNEAK_TIME);
-        say(LINES.sneak, 1.2);
-        emit('sfx', { name: 'push' });
-        return true;
-      }
       g.pushes++;
       if (g.pocketHeld && momWatching()) {
         addManners(-20);
@@ -466,6 +467,7 @@ export function createGame(options) {
   }
 
   function endTussle() {
+    g.tussleGuard = TUSSLE_GUARD;
     const won = g.tussleTaps >= TUSSLE_GOAL;
     emit('tussle', { won: won, taps: g.tussleTaps });
     if (!won) {
@@ -518,6 +520,7 @@ export function createGame(options) {
     g.games++;
     g.firstGame = false;
     g.tussleUsed = false;
+    g.tussleGuard = 0;
     enterSelect();
     emit('restart');
   }
@@ -529,15 +532,16 @@ export function createGame(options) {
     if (m.t < m.dur) return;
     const turnedBefore = momWatching();
     m.t = 0;
-    if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.4; momReact(MOM_LINES.turnAway); }
+    if (m.phase === 'watch') { m.phase = 'turnAway'; m.dur = 0.7; momReact(MOM_LINES.turnAway); }
     else if (m.phase === 'turnAway') { m.phase = 'chat'; m.dur = between(ROUND_RULES[g.round].away, rng); momReact(MOM_LINES.away); }
-    else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.4; momReact(MOM_LINES.lookBack); }
+    else if (m.phase === 'chat') { m.phase = 'turnBack'; m.dur = 0.7; momReact(MOM_LINES.lookBack); }
     else { m.phase = 'watch'; m.dur = between(ROUND_RULES[g.round].watch, rng); momReact(MOM_LINES.watch); }
     if (m.phase === 'turnAway' || m.phase === 'turnBack') emit('sfx', { name: 'tell' });
     if (turnedBefore && !momWatching()) hint('妈没看！', 'momAway');
   }
 
   function tickPlay(dt) {
+    if (g.tussleGuard > 0) g.tussleGuard = Math.max(0, g.tussleGuard - dt);
     g.pt += dt;
     const ph = g.phase;
     if (ph === 'enter') {

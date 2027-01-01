@@ -514,12 +514,14 @@ function relPose(g) {
       pose.env.s = 1 - 0.12 * ease(q);
       pose.env.rot = -0.12 * ease(q);
       break;
-    case 'thrust':
+    case 'thrust': {
+      const tq = g.f && g.f.window > 0 ? Math.min(1, g.pt / g.f.window) : q;
       pose.s = 1.04;
       pose.dy += 8;
-      pose.env.dy = 150 * q;
-      pose.env.dx = -50 * q;
-      pose.env.s = 1.05 + 0.55 * q;
+      pose.env.dy = 150 * tq;
+      pose.env.dx = -50 * tq;
+      pose.env.s = 1.05 + 0.55 * tq;
+    }
       break;
     case 'fake':
       pose.s = 1 + 0.02 * Math.sin(q * Math.PI);
@@ -699,9 +701,10 @@ function drawPlayEnvelope(ctx, g, view, rel, font, drag) {
 
 // 金圈从外往里收，收到红包大小的那一刻就是漂亮推的正中
 function drawApproachRing(ctx, g, x, y, s) {
-  const center = g.pdur / 2;
+  const span = g.f && g.f.window > 0 ? g.f.window : g.pdur;
+  const center = span / 2;
   const base = 104 * s;
-  const k = (g.pt - center) / center;
+  const k = (Math.min(g.pt, span) - center) / center;
   const r = base * (1 - k * (k < 0 ? 1.4 : 0.35));
   const perfect = Math.abs(g.pt - center) <= g.f.perfect / 2;
   ctx.save();
@@ -761,8 +764,8 @@ function drawMom(ctx, g, view, final) {
     // 没看的宽立绘等亲戚画完再画，小孩不会被亲戚挡住
     view.momAwayPending = true;
   } else if (momAwayPhase(g)) name = 'mom-chat';
-  else if (m.phase === 'turnAway') rot = 0.28 * (m.t / 0.4);
-  if (m.phase === 'turnBack') rot = -0.22 * (1 - m.t / 0.4);
+  else if (m.phase === 'turnAway') rot = 0.28 * Math.min(1, m.t / (m.dur || 0.7));
+  if (m.phase === 'turnBack') rot = -0.22 * (1 - Math.min(1, m.t / (m.dur || 0.7)));
   if (view.momAwayPending) return;
   const img = image(name);
   if (!img) return;

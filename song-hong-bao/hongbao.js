@@ -166,7 +166,7 @@ export function detailPointer(type, p, e) {
   if (type === 'pointermove') {
     const dx = p.x - t.x;
     const dy = p.y - t.y;
-    if (Math.hypot(dx, dy) > 22) t.moved = true;
+    if (Math.hypot(dx, dy) > 36) t.moved = true;
     if (t.zone === 'push' && !t.acted && g.mode === 'play') {
       if (dy < -SWIPE_PUSH) {
         t.acted = true;
@@ -200,7 +200,9 @@ export function detailPointer(type, p, e) {
     game.setPocketHeld(false);
     return;
   }
-  if (!t.moved && !t.acted && performance.now() - t.time < 750) tapAt(p);
+  if (!t.acted && performance.now() - t.time < 750) {
+    if (!t.moved || t.zone === 'push') tapAt(p);
+  }
 }
 
 export function cancelTouches() {
