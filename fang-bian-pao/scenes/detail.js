@@ -1,80 +1,81 @@
-import { tick, layout, onDetailDown, onDetailMove, onDetailUp, onDetailPinch, drawScene } from '../bianpao.js';
+// Detail 场景：点按可玩完，同时支持横向拖动选择条 + 拖动第一人称香头点燃引信
+import { createController } from '../bianpao.js';
+
+const TAP_SLOP = 14;
+
+export async function prepareScene() {}
 
 export function createScene() {
-  let app = null;
-  let dragId = null;
-  let drag = null;
-  const pointers = new Map();
-  let pinch = null;
-
-  function pinchGap() {
-    const pts = Array.from(pointers.values());
-    if (pts.length < 2) return 0;
-    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-  }
-
-  function clearTouch() {
-    dragId = null;
-    drag = null;
-    pointers.clear();
-    pinch = null;
-  }
+  const ctrl = createController({ isDetail: true });
+  let gesture = null;
 
   return {
-    mount(hostApp) { app = hostApp; clearTouch(); },
-    unmount() { app = null; clearTouch(); },
-    onLayout() { clearTouch(); },
-    cancelPress() { clearTouch(); },
-    update(dt) { return tick(dt, app.store); },
-    onPointer(type, p, e) {
-      if (!app || !app.box) return;
-      const view = layout(app.box);
-      if (type === 'pointerdown') {
-        if (e.pointerType === 'mouse') clearTouch();
-        pointers.set(e.pointerId, { x: p.x, y: p.y });
-        if (pointers.size >= 2) {
-          dragId = null;
-          drag = null;
-          pinch = { start: pinchGap(), gap: pinchGap() };
-          app.invalidate();
-          return;
-        }
-        dragId = e.pointerId;
-        drag = onDetailDown(app.store, view, p);
-        app.vibrate();
-        app.invalidate();
-        return;
-      }
-      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: p.x, y: p.y });
-      if (pinch && pointers.size >= 2 && type === 'pointermove') {
-        pinch.gap = pinchGap();
-        if (typeof onDetailPinch === 'function') onDetailPinch(app.store, view, pinch);
-        app.invalidate();
-        return;
-      }
-      if (type === 'pointerup' || type === 'pointercancel') {
-        pointers.delete(e.pointerId);
-        if (pinch) {
-          if (pointers.size < 2) pinch = null;
-          app.invalidate();
-          return;
-        }
-      }
-      if (e.pointerId !== dragId) return;
-      if (type === 'pointermove') {
-        onDetailMove(app.store, view, p, drag);
-        app.invalidate();
-      } else if (type === 'pointerup' || type === 'pointercancel') {
-        onDetailUp(app.store, view, p, drag);
-        pointers.delete(e.pointerId);
-        dragId = null;
-        drag = null;
-        app.invalidate();
-      }
+    mount(app) {
+      ctrl.mount(app);
+    },
+    unmount() {
+      gesture = null;
+      ctrl.unmount();
+    },
+    onLayout() {},
+    update(dt) {
+      return ctrl.update(dt);
     },
     render(ctx) {
-      if (!app) return;
-      drawScene(ctx, app, true);
+      ctrl.render(ctx);
+    },
+    cancelPress() {
+      gesture = null;
+      ctrl.cancelPress();
+    },
+    onPointer(type, point, e) {
+      if (type === 'pointerdown') {
+        const stripKind = ctrl.hitStrip(point);
+        if (stripKind) {
+          gesture = { mode: 'strip', stripKind, id: e.pointerId, startX: point.x, startY: point.y, lastX: point.x, moved: false };
+        } else if (ctrl.isNearIncense(point)) {
+          gesture = { mode: 'incense', id: e.pointerId, startX: point.x, startY: point.y, moved: false };
+          ctrl.moveIncense(point);
+        } else {
+          gesture = { mode: 'tap', id: e.pointerId, startX: point.x, startY: point.y, moved: false };
+        }
+        return;
+      }
+      if (!gesture || e.pointerId !== gesture.id) return;
+
+      if (type === 'pointermove') {
+        const dist = Math.hypot(point.x - gesture.startX, point.y - gesture.startY);
+        if (dist > TAP_SLOP) gesture.moved = true;
+        if (gesture.mode === 'strip') {
+          const dx = point.x - gesture.lastX;
+          gesture.lastX = point.x;
+          if (gesture.stripKind === 'scene') ctrl.scrollSceneBy(dx);
+          else ctrl.scrollFcBy(dx);
+        } else if (gesture.mode === 'incense') {
+          ctrl.moveIncense(point);
+        }
+        return;
+      }
+
+      if (type === 'pointercancel') {
+        if (gesture.mode === 'incense') ctrl.releaseIncense();
+        gesture = null;
+        return;
+      }
+
+      if (type === 'pointerup') {
+        const wasMoved = gesture.moved;
+        const mode = gesture.mode;
+        gesture = null;
+        if (mode === 'incense') {
+          ctrl.releaseIncense();
+          if (!wasMoved) ctrl.handleTap(point);
+          return;
+        }
+        if (!wasMoved) {
+          ctrl.handleTap(point);
+        }
+      }
     },
   };
 }
